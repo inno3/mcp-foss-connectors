@@ -5,6 +5,28 @@ Les chemins dont la cible existe ont été corrigés dans ce document. Ceux qui 
 `/home/jean/...` désignent des emplacements de l'ancien poste qui n'existent plus (worktrees
 retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 
+# Reprise du 09/11/2026 : WordPress 1.6.2, `wp_test_verify_ssl` vérifie par défaut
+
+Décision de Benjamin le 09/11/2026 : corriger le défaut. Lot
+`_lots_wt/2026-11-09-wordpress-verify-ssl`, correctif `4841e4d`, fusion `2e17835` dans `main`,
+non poussé.
+
+- Manifeste : `wp_test_verify_ssl` passe de `"false"` à `"true"` par défaut, description
+  reformulée (`false` seulement pour un certificat auto-signé ou invalide). Version 1.6.2.
+  `src/server.py` inchangé : son défaut vérifiait déjà.
+- Test rouge puis vert : `test_valeurs_par_defaut_du_manifeste_verifient_le_tls_du_serveur_test`
+  rejoue les défauts du manifeste et exige la vérification active, sans l'avertissement
+  « Vérification TLS DÉSACTIVÉE ».
+- Suite complète sous garde boucle locale : 2 077 réussis, 4 ignorés, 0 connexion hors boucle,
+  ruff propre, `git diff --check` propre.
+- Installé à chaud le 09/11/2026 : seul `manifest.json` change (version, défaut et description du
+  réglage), sauvegarde `.backup-wordpress-inno3-2026-11-09-v1.6.1`, retour par
+  `dist/bascule-wordpress-1.6.2.sh retour`. `src/server.py` installé identique à `main`.
+- **Limite constatée** : l'installation existante a la valeur `"false"` enregistrée dans ses
+  réglages. Un défaut de manifeste ne la remplace pas : tant qu'elle n'est pas passée à `true`
+  dans les réglages de l'extension, l'avertissement reste au démarrage. Aucune URL de serveur de
+  test n'y est renseignée, donc aucun appel n'est fait sans vérification aujourd'hui.
+
 # Publication du 07/11/2026 : `main` poussé sur `origin`
 
 `main` poussé sur `origin` le 07/11/2026, accord de Benjamin : `6ef1ed5..562ffdb`, 21 commits
@@ -95,7 +117,7 @@ environnement (compté sans afficher les valeurs).
 
 ## Restent ouverts
 
-1. Benjamin : trancher le défaut `"false"` de `wp_test_verify_ssl` (WordPress). `compact` est tranché.
+1. Tranché le 09/11/2026 : WordPress 1.6.2, défaut `"true"` (section du 09/11 en tête). `compact` est tranché.
 2. Fournisseur de la route d'agrégat (#8070) : 1.8.19 au moins, session « Heures par projet ».
 3. Fait le 09/11/2026, accord de Benjamin : `2335650` poussé par son empreinte sur `origin` et
    `sauvegarde` (`2229a3f..2335650`, crochet `pre-push` vert : 2 076 réussis, 4 ignorés, ruff propre).
