@@ -17,6 +17,7 @@ Compatible Dolibarr 16+ (API REST).
 import asyncio
 import json
 import logging
+import math
 import os
 import sys
 import time
@@ -33,7 +34,7 @@ from pydantic import Field
 logging.basicConfig(level=logging.WARNING, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("dolibarr-mcp")
 
-__version__ = "1.8.18"
+__version__ = "1.8.19"
 
 mcp = FastMCP("dolibarr", log_level="WARNING")
 mcp._mcp_server.version = __version__
@@ -2114,6 +2115,178 @@ async def _fetch_time_entries(task_id: int) -> list[dict]:
     return [_format_time_entry(e) for e in raw if isinstance(e, dict)]
 
 
+# ---------------------------------------------------------------------------
+# Totaux de temps entre projets, par un fournisseur d'extension
+# ---------------------------------------------------------------------------
+
+
+#: Fournisseur de totaux de temps entre projets, inscrit par une extension.
+#:
+#: Ventiler les heures entre projets en lisant les tâches une à une ne tient
+#: pas : mesuré le 05/11/2026 sur une production de 222 projets, il fallait 777
+#: à 1 061 requêtes et 8 à 11 appels de l'outil, et projects/{id}/tasks masque
+#: des tâches. L'API REST standard de Dolibarr n'a pas de route d'agrégat ; un
+#: module qui en ajoute une la branche ici par une extension. Sans fournisseur,
+#: l'outil le dit et ne se rabat jamais sur un balayage caché.
+#:
+#: Signature attendue :
+#:     async def provider(group_by: str, user_id: int,
+#:                        date_start: str, date_end: str) -> dict
+#: group_by vaut user, project, month ou year. user_id 0 et dates vides veulent
+#: dire sans filtre ; dates YYYY-MM-DD incluses, sur le jour GMT de l'horodatage
+#: de l'écriture, comme `date` dans dolibarr_list_time_entries.
+#: Le dict rendu porte :
+#: - rows : une ligne par groupe, {seconds, entries} et l'identité du groupe :
+#:   project_id, project_ref, project_title (project) ; user_id, login (user) ;
+#:   period, AAAA-MM ou AAAA (month, year) ;
+#: - scope : {"projects": "all" ou "authorized", "authorized_count": n}.
+#:   authorized veut dire que des projets invisibles au compte de la clef ne
+#:   sont pas comptés : les totaux ne sont alors pas certifiés ;
+#: - source : texte qui nomme l'origine des totaux ;
+#: - total_seconds, facultatif : comparé à la somme des lignes.
+#: Une exception devient l'erreur de l'outil, sans aucun total.
+TIME_SUMMARY_PROVIDER = None
+
+
+def register_time_summary_provider(provider) -> None:
+    """Inscrit le fournisseur de totaux de temps entre projets.
+
+    Un seul fournisseur répond. Réinscrire le même est sans effet, ce qui
+    rend idempotent un `register()` d'extension appelé deux fois ; un autre
+    remplace le premier, et le remplacement est journalisé.
+    """
+    global TIME_SUMMARY_PROVIDER
+    if TIME_SUMMARY_PROVIDER is not None and TIME_SUMMARY_PROVIDER is not provider:
+        logger.warning(
+            "Fournisseur de totaux de temps remplacé : %s par %s",
+            getattr(TIME_SUMMARY_PROVIDER, "__name__", repr(TIME_SUMMARY_PROVIDER)),
+            getattr(provider, "__name__", repr(provider)),
+        )
+    TIME_SUMMARY_PROVIDER = provider
+
+
+def _summary_int(row: dict, key: str) -> int:
+    """Entier positif d'une ligne de fournisseur ; ValueError sinon, jamais 0 par défaut."""
+    value = row.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(f"{key} absent ou illisible : {value!r}")
+    try:
+        number = float(value)
+    except ValueError:
+        raise ValueError(f"{key} illisible : {value!r}") from None
+    if not math.isfinite(number) or number < 0 or number != int(number):
+        raise ValueError(f"{key} doit être un entier positif : {value!r}")
+    return int(number)
+
+
+def _summary_group(row: dict, aggregate: str) -> tuple[str, dict]:
+    """Clef de ventilation et identité d'une ligne de fournisseur.
+
+    Mêmes clefs que la lecture par tâche (référence du projet, ID de
+    l'utilisateur, période) ; une donnée manquante est nommée, jamais écartée.
+    """
+    if aggregate == "project":
+        pid = _id_int(row.get("project_id"))
+        ref = row.get("project_ref") or None
+        key = ref or (str(pid) if pid else "sans_projet")
+        return key, {"project_id": pid, "project_ref": ref, "title": row.get("project_title")}
+    if aggregate == "user":
+        uid = _id_int(row.get("user_id"))
+        return (str(uid) if uid else "sans_utilisateur"), {"user_id": uid, "login": row.get("login")}
+    return str(row.get("period") or "sans_date"), {}
+
+
+async def _time_summary_across_projects(
+    aggregate: str, user_id: int, date_start: str, date_end: str, budget: float,
+) -> str:
+    """Totaux entre projets demandés au fournisseur inscrit, sans balayage."""
+    provider = TIME_SUMMARY_PROVIDER
+    if provider is None:
+        return (
+            "Totaux entre projets indisponibles : aucun fournisseur d'agrégat n'est "
+            "installé. Fournir un task_id ou un project_id, ou installer une extension "
+            "qui branche une route d'agrégat Dolibarr. Aucun balayage des tâches "
+            "n'est fait à la place."
+        )
+    name = getattr(provider, "__name__", repr(provider))
+    started = time.monotonic()
+    try:
+        summary = await asyncio.wait_for(
+            provider(aggregate, int(user_id or 0), date_start, date_end), budget,
+        )
+    except TimeoutError:
+        return (f"Fournisseur de totaux {name} sans réponse en {budget:g} s : "
+                "aucun total rendu.")
+    except Exception as exc:
+        return f"Fournisseur de totaux {name} en erreur, aucun total rendu. {_format_error(exc)}"
+    try:
+        if not isinstance(summary, dict) or not isinstance(summary.get("rows"), list):
+            raise ValueError("objet avec rows attendu")
+        scope = summary.get("scope")
+        if not isinstance(scope, dict) or scope.get("projects") not in ("all", "authorized"):
+            raise ValueError(f"scope.projects doit valoir all ou authorized : {scope!r}")
+        groups: dict[str, dict] = {}
+        for row in summary["rows"]:
+            if not isinstance(row, dict):
+                raise ValueError(f"ligne non objet : {row!r}")
+            seconds, count = _summary_int(row, "seconds"), _summary_int(row, "entries")
+            key, identity = _summary_group(row, aggregate)
+            group = groups.setdefault(key, {"seconds": 0, "entries": 0, **identity})
+            # Deux lignes sous une même clef s'additionnent : aucune n'est perdue.
+            group["seconds"] += seconds
+            group["entries"] += count
+        announced = None
+        if summary.get("total_seconds") is not None:
+            announced = _summary_int(summary, "total_seconds")
+        authorized_count = None
+        if scope.get("authorized_count") is not None:
+            authorized_count = _summary_int(scope, "authorized_count")
+    except ValueError as exc:
+        return f"Réponse du fournisseur de totaux {name} illisible, aucun total rendu : {exc}"
+
+    seconds_total = sum(g["seconds"] for g in groups.values())
+    restricted = scope["projects"] == "authorized"
+    mismatch = announced is not None and announced != seconds_total
+    scope_out: dict[str, Any] = {"projects": scope["projects"]}
+    if authorized_count is not None:
+        scope_out["authorized_count"] = authorized_count
+    result = {
+        "task_id": None, "project_id": None,
+        "user_id": int(user_id or 0) or None,
+        "date_start": date_start or None, "date_end": date_end or None,
+        "aggregate": aggregate,
+        "source": summary.get("source"), "provider": name,
+        "aggregates_scope": "authorized_projects" if restricted else "all_projects",
+        "scope": scope_out,
+        "matched": sum(g["entries"] for g in groups.values()),
+        "truncated": False, "next_cursor": None,
+        "reason": "scope_restricted" if restricted else "complete",
+        "time_budget": budget,
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+        "aggregates_complete": not restricted and not mismatch,
+        "total_hours": _seconds_to_hours(seconds_total), "total_seconds": seconds_total,
+        f"by_{aggregate}": {
+            key: {"hours": _seconds_to_hours(g["seconds"]), **g}
+            for key, g in sorted(groups.items())
+        },
+    }
+    notes = []
+    if restricted:
+        notes.append(
+            "Totaux limités aux projets visibles par le compte de la clef"
+            + (f" ({authorized_count} projets)" if authorized_count is not None else "")
+            + " : ce n'est pas le total de l'entité."
+        )
+    if mismatch:
+        notes.append(
+            f"La somme des lignes ({seconds_total} s) diffère du total annoncé par le "
+            f"fournisseur ({announced} s) : totaux non certifiés."
+        )
+    if notes:
+        result["scan_note"] = " ".join(notes)
+    return _dumps(result)
+
+
 @mcp.tool()
 async def dolibarr_list_time_entries(
     task_id: int = 0,
@@ -2130,7 +2303,8 @@ async def dolibarr_list_time_entries(
 ) -> str:
     """Liste les temps avec pagination par tache et budget global explicite.
 
-    task_id ou project_id obligatoire. Filtres user_id et dates YYYY-MM-DD
+    task_id ou project_id obligatoire, sauf pour les totaux entre projets
+    decrits plus bas. Filtres user_id et dates YYYY-MM-DD
     incluses. limit borne les ecritures rendues (100 maximum), task_limit les
     taches lues (20 par defaut, 100 maximum). time_budget inclut la decouverte
     des taches, les requetes et leurs reprises : 20 s par defaut, 25 s maximum.
@@ -2163,8 +2337,20 @@ async def dolibarr_list_time_entries(
     {clef: {hours, seconds}}, avec total_hours et total_seconds, sans entries ni
     autre ventilation. limit est sans objet et fields refuse. Mois et annee sont
     ceux de `date`, en GMT ; une ligne sans date est comptee sous sans_date, un
-    projet sans reference sous son ID. Le perimetre reste une tache ou un
-    projet : aggregate=project rend donc une seule ligne.
+    projet sans reference sous son ID. Avec task_id ou project_id, le perimetre
+    reste cette tache ou ce projet : aggregate=project rend une seule ligne.
+
+    Totaux entre projets (1.8.19) : aggregate sans task_id ni project_id, avec
+    user_id et dates facultatifs, ventile toutes les heures en une requete.
+    Ce mode demande un fournisseur d'agregat installe par une extension (route
+    d'agregat d'un module Dolibarr) ; sans lui, l'outil le dit et ne parcourt
+    jamais les taches a la place. by_project porte project_id, project_ref,
+    title, hours, seconds et entries par projet ; by_user, login. source et
+    provider nomment l'origine, matched compte les ecritures. Pas de
+    pagination : cursor est refuse, limit et task_limit sans objet.
+    scope.projects vaut all, ou authorized quand le compte de la clef ne voit
+    pas tous les projets : aggregates_complete est alors faux,
+    reason=scope_restricted, et scan_note donne le nombre de projets comptes.
     Tant que truncated est vrai, ces totaux sont partiels : reprendre next_cursor
     avec les memes filtres. Chaque reponse cumule les pages precedentes, ne pas
     les additionner ; aggregates_complete dit quand le perimetre est couvert.
@@ -2200,12 +2386,13 @@ async def dolibarr_list_time_entries(
     import math
 
     try:
-        if not task_id and not project_id:
-            return "Fournir un task_id ou un project_id."
+        aggregate = aggregate.strip().lower()
+        if not task_id and not project_id and not aggregate:
+            return ("Fournir un task_id ou un project_id. Pour des totaux entre "
+                    "projets : aggregate, sans task_id ni project_id.")
         invalid = _valid_dates(date_start=date_start, date_end=date_end)
         if invalid:
             return invalid
-        aggregate = aggregate.strip().lower()
         if aggregate and aggregate not in _TIME_AGGREGATES:
             return f"aggregate invalide : '{aggregate}'. Valeurs : {', '.join(_TIME_AGGREGATES)}."
         if aggregate and fields.strip():
@@ -2223,6 +2410,13 @@ async def dolibarr_list_time_entries(
         if not math.isfinite(time_budget) or time_budget <= 0:
             raise ValueError("time_budget doit etre un nombre positif fini.")
         budget = min(float(time_budget), 25.0)
+        if not task_id and not project_id:
+            if cursor:
+                return ("cursor est sans objet pour des totaux entre projets : "
+                        "une seule réponse les rend tous.")
+            return await _time_summary_across_projects(
+                aggregate, user_id, date_start, date_end, budget,
+            )
         deadline = time.monotonic() + budget
         capped = _clamp_limit(limit)
         task_limit = max(1, min(int(task_limit), 100))

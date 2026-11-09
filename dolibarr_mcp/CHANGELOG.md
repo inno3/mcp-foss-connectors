@@ -1,5 +1,36 @@
 # Historique Dolibarr
 
+## Non publié : 1.8.19
+
+Branche `lot/2026-11-09-dolibarr-ventilation-projets`, partie de `main` en 1.8.18.
+
+`dolibarr_list_time_entries`, totaux entre projets :
+
+- `aggregate` sans `task_id` ni `project_id` ventile toutes les heures, avec `user_id`,
+  `date_start` et `date_end` facultatifs. Jusqu'ici, il fallait un projet : une
+  ventilation complète demandait 777 à 1 061 requêtes et 8 à 11 appels de l'outil,
+  mesurés le 05/11/2026 sur une production de 222 projets.
+- Ce mode demande un fournisseur inscrit par une extension :
+  `register_time_summary_provider(provider)`, sur le modèle de
+  `register_ticket_create_observer`. Le cœur public ne connaît aucune route
+  d'agrégat. Sans fournisseur, l'outil le dit et ne parcourt jamais les tâches à la
+  place.
+- Réponse de même forme que les totaux de la 1.8.17 (`by_<axe>`, `total_hours`,
+  `total_seconds`, `truncated` faux), plus `source`, `provider`, `scope` et
+  `aggregates_scope`. `by_project` porte `project_id`, `project_ref`, `title` et
+  `entries` ; `by_user`, `login`.
+- `scope.projects` vaut `authorized` quand le compte de la clef ne voit pas tous les
+  projets : `aggregates_complete` faux, `reason="scope_restricted"`, `scan_note` donne
+  le nombre de projets comptés. Un total annoncé différent de la somme des lignes
+  n'est pas certifié non plus.
+- `cursor` est refusé dans ce mode ; une réponse illisible, une erreur ou un délai du
+  fournisseur ne rendent aucun total.
+- Schéma d'entrée inchangé, description de l'outil complétée.
+
+Tests : `tests/test_dolibarr_time_summary_provider.py`, 26 cas, tous en erreur sur la
+1.8.18 faute de crochet. `tests/test_dolibarr_tasks_assigned_to.py` vérifie désormais
+une version minimale.
+
 ## Non publié : 1.8.18
 
 Branche `lot/2026-11-07-dolibarr-assigned-to`, partie de `main` en 1.8.17.

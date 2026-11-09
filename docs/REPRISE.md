@@ -5,6 +5,61 @@ Les chemins dont la cible existe ont été corrigés dans ce document. Ceux qui 
 `/home/jean/...` désignent des emplacements de l'ancien poste qui n'existent plus (worktrees
 retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 
+# Reprise du 09/11/2026 : Dolibarr 1.8.19, totaux de temps entre projets (non fusionnée)
+
+Demandé par Benjamin le 09/11/2026, suite de KB 262 #8070 (route `inno3dashboard` 6.82.0 en
+production depuis le 06/11). Lot `_lots_wt/2026-11-09-dolibarr-ventilation-projets`, branche
+`lot/2026-11-09-dolibarr-ventilation-projets` ici (base `main` `288ddf7`) et dans
+`inno3-mcp-extensions` (0.9.3, base `main` `378f8e3`). **Ni fusionné, ni installé, ni poussé.**
+
+## Ce qui change
+
+- `register_time_summary_provider(provider)` : crochet sur le modèle de
+  `register_ticket_create_observer`. Contrat du fournisseur dans le commentaire de
+  `TIME_SUMMARY_PROVIDER` et dans le README Dolibarr (« Totaux de temps entre projets, 1.8.19 »).
+- `dolibarr_list_time_entries(aggregate=...)` sans `task_id` ni `project_id` appelle le
+  fournisseur, une seule fois, borné par `time_budget`. Sans fournisseur : message explicite,
+  aucune lecture. `cursor` refusé. Portée `authorized` ou total annoncé différent de la somme :
+  `aggregates_complete` faux. Erreur, délai ou réponse illisible : aucun total.
+- Avec `task_id` ou `project_id`, rien ne change. Schéma d'entrée inchangé.
+- Aucun nom de route privée dans ce dépôt public : un test le vérifie. Le fournisseur réel est
+  dans l'extension 0.9.3, qui appelle `GET .../timesummary` du module interne.
+
+## Vérifié le 09/11/2026, hors ligne
+
+- Nouveaux tests d'abord en erreur sur le code de `main` : 26 sur 26 ici, 15 sur 15 dans
+  l'extension, faute de crochet.
+- Suites complètes sous garde boucle locale (`dist/pytest_offline_loopback.py` du lot) :
+  2 103 réussis, 4 ignorés ici ; 537 réussis dans l'extension ; 0 connexion hors boucle ;
+  ruff propre ; `git diff --check` propre.
+- Interpréteur : `_lots_wt/_venv-mcp`. Le `.venv` du clone principal n'a pas pip (trois tests
+  de construction de l'extension échouent avec lui), celui de l'extension est cassé depuis la
+  réinstallation du poste.
+- Démarrage : les deux branches construites hors ligne dans un répertoire temporaire,
+  `scripts/check_mcp_stdio.py` rend 1.8.19, 113 outils, stderr vide ; `register()` de
+  l'extension inscrit `_inno3dashboard_time_summary`.
+
+## Non vérifié
+
+- Aucun appel réel : ni à la route par le connecteur, ni en recette.
+- Droit `projet all lire` du compte de la clef : non vérifié. Sans lui, la route rendra
+  `scope.projects="authorized"` et le connecteur ne certifiera pas les totaux.
+- Délai d'une route absente : `api_get` rejoue un 501 deux fois (1 s puis 2 s) avant l'erreur,
+  qui reste sous le budget de 20 s par défaut.
+
+## Suite ordonnée
+
+1. Benjamin : accord pour fusionner les deux branches dans leurs `main` respectifs (conflit
+   attendu sur `docs/REPRISE.md` seulement).
+2. Installation dans le bundle Dolibarr : `src/server.py` de `main` et la version du manifeste
+   installé, plus l'extension 0.9.3 dans `lib/`, sauvegarde et script de retour comme pour la
+   1.8.18. Redémarrage complet du client (sous Linux, quitter l'application, pas seulement la
+   fenêtre).
+3. Recette en lecture seule : `aggregate="project"`, `user_id=5`, 2026, sans projet ; comparer
+   `by_project` aux totaux de la route relevés le 06/11 (projets 46, 73, 175) et lire
+   `scope.projects`.
+4. Push, sur accord.
+
 # Reprise du 09/11/2026 : WordPress 1.6.2, `wp_test_verify_ssl` vérifie par défaut
 
 Décision de Benjamin le 09/11/2026 : corriger le défaut. Lot
@@ -118,7 +173,8 @@ environnement (compté sans afficher les valeurs).
 ## Restent ouverts
 
 1. Tranché le 09/11/2026 : WordPress 1.6.2, défaut `"true"` (section du 09/11 en tête). `compact` est tranché.
-2. Fournisseur de la route d'agrégat (#8070) : 1.8.19 au moins, session « Heures par projet ».
+2. Fournisseur de la route d'agrégat (#8070) : écrit en 1.8.19 avec l'extension 0.9.3, branche
+   `lot/2026-11-09-dolibarr-ventilation-projets`, non fusionné (voir la reprise du 09/11 en tête).
 3. Fait le 09/11/2026, accord de Benjamin : `2335650` poussé par son empreinte sur `origin` et
    `sauvegarde` (`2229a3f..2335650`, crochet `pre-push` vert : 2 076 réussis, 4 ignorés, ruff propre).
    Les dix worktrees `lot/` et `integration/` fusionnés sont retirés sans forcer (aucun fichier

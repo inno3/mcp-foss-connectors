@@ -206,4 +206,5 @@ class TestContractIsDocumented:
         assert "ne retient rien" not in doc
 
     def test_version(self) -> None:
-        assert server.__version__ == "1.8.18"
+        # Version minimale : les lots suivants relèvent le numéro sans toucher ce filtre.
+        assert tuple(map(int, server.__version__.split("."))) >= (1, 8, 18)
