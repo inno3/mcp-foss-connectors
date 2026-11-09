@@ -470,7 +470,8 @@ plusieurs jours qui changent de méthode. Le 07/11, `demarrage-journee` lit l'ag
 `revue-hebdomadaire` lit la semaine en compact, consignes collées dans Claude Desktop et vérifiées par
 l'API. Détail : `~/Documents/reinstallation-bjean/taches-cloud-2026-11-07/LISEZMOI.md`. Pour
 `engagements-du-jour` et `inbox-zero-daily`, textes en compact enregistrés et vérifiés par l'API
-le 09/11 au soir, après un changement d'identité du poste qui avait suspendu les routines :
+le 09/11 au soir, après un changement d'identité du poste qui avait suspendu les routines ; les
+onze routines rattachées au poste sont de nouveau actives :
 `~/Documents/reinstallation-bjean/taches-cloud-2026-11-09/LISEZMOI.md`. Fusionner les lots 1.8.16 et
 CalDAV 0.6.4 relève de leurs sessions.
 
