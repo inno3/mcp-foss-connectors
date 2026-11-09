@@ -468,9 +468,11 @@ lues dans le journal du client.
 Défaut de `compact` tranché le 06/11 par Benjamin : il reste faux. Ce sont les routines qui lisent
 plusieurs jours qui changent de méthode. Le 07/11, `demarrage-journee` lit l'agenda jour par jour et
 `revue-hebdomadaire` lit la semaine en compact, consignes collées dans Claude Desktop et vérifiées par
-l'API. Détail : `~/Documents/reinstallation-bjean/taches-cloud-2026-11-07/LISEZMOI.md`. Restent à
-décider `engagements-du-jour` et `inbox-zero-daily`, qui lisent aussi plusieurs jours. Fusionner les
-lots 1.8.16 et CalDAV 0.6.4 relève de leurs sessions.
+l'API. Détail : `~/Documents/reinstallation-bjean/taches-cloud-2026-11-07/LISEZMOI.md`. Pour
+`engagements-du-jour` et `inbox-zero-daily`, textes en compact prêts le 09/11 mais pas encore
+enregistrés, après un changement d'identité du poste qui a suspendu les routines :
+`~/Documents/reinstallation-bjean/taches-cloud-2026-11-09/LISEZMOI.md`. Fusionner les lots 1.8.16 et
+CalDAV 0.6.4 relève de leurs sessions.
 
 # Recette du lot du 01/11, 06/11/2026 de 10:30 à 11:46, lecture seule, sur Wi-Fi de train
 
