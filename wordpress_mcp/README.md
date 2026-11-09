@@ -5,7 +5,7 @@ MCP server for the [WordPress](https://wordpress.org/) REST API (+ [ACF](https:/
 Part of [**mcp-foss-connectors**](../README.md). Configured entirely through
 environment variables — no host, login or secret is baked into the code.
 
-**Version courante : 1.6.1.** Voir le [CHANGELOG](CHANGELOG.md).
+**Version courante : 1.6.2.** Voir le [CHANGELOG](CHANGELOG.md).
 
 ## Environment variables
 
@@ -19,7 +19,7 @@ environment variables — no host, login or secret is baked into the code.
 | `WP_TEST_APP_PASSWORD` | no | Application Password for the test site. |
 | `WP_TEST_SERVER_AUTH_USER` | no | HTTP Basic-Auth user, if the staging site sits behind a reverse-proxy auth. |
 | `WP_TEST_SERVER_AUTH_PASS` | no | HTTP Basic-Auth password for the staging proxy. |
-| `WP_TEST_VERIFY_SSL` | no | Set to `0` to skip TLS verification on the test site (self-signed certs). Default verifies. |
+| `WP_TEST_VERIFY_SSL` | no | Set to `0`, `false`, `no` or `off` to skip TLS verification on the test site (self-signed certs). Default verifies; the manifest default is `true` since 1.6.2. |
 | `WP_PROD_SUBSITES` | no | JSON declaration of multisite/multilingual subsites, e.g. `{"en": "/en"}`, `{"en": "https://en.example.org"}` or `{"en": {"lang": "en"}}`. Empty = single site. |
 | `WP_TEST_SUBSITES` | no | Same format as `WP_PROD_SUBSITES`, for the test site. |
 

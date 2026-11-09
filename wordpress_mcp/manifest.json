@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "wordpress-mcp",
   "display_name": "WordPress",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "Connecteur WordPress : pages, articles, CPT (news/realisations/...), ACF, taxonomies personnalisées, médias, redirections, révisions et contrôle de contenu. Supporte prod/test et multisite FR/EN (paramètre subsite). Lecture par défaut en context=edit (markup Gutenberg raw, <!-- wp:* --> préservés).",
   "author": {
     "name": "inno³",
@@ -81,10 +81,10 @@
     "wp_test_verify_ssl": {
       "type": "string",
       "title": "Vérifier SSL (serveur test)",
-      "description": "Mettre 'false' si le serveur de test utilise un certificat auto-signé ou invalide. Laisser vide (ou 'true') pour la vérification normale.",
+      "description": "Laisser 'true' (défaut) pour la vérification normale. Mettre 'false' uniquement si le serveur de test utilise un certificat auto-signé ou invalide : les identifiants deviennent alors interceptables.",
       "required": false,
       "sensitive": false,
-      "default": "false"
+      "default": "true"
     },
     "wp_test_server_auth_user": {
       "type": "string",

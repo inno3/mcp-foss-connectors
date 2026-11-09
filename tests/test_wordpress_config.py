@@ -120,3 +120,23 @@ def test_reglages_vides_gardent_les_defauts_sans_avertissement(tmp_path) -> None
     assert config["test"]["verify_ssl"] is True
     assert config["prod"]["subsites"] == config["test"]["subsites"] == {}
     assert "ignoré" not in stderr
+
+
+def test_valeurs_par_defaut_du_manifeste_verifient_le_tls_du_serveur_test(tmp_path) -> None:
+    """Réglages laissés tels que le manifeste les propose : vérification TLS active.
+
+    Relevé le 06/11/2026 et corrigé en 1.6.2 : `wp_test_verify_ssl` portait le défaut
+    `"false"`, qui coupait la vérification du serveur de test pour toute installation
+    où le réglage n'était pas touché, contrairement au code et à la description.
+    """
+    user_config = MANIFEST["user_config"]
+    settings = {}
+    for name, key in SETTINGS.items():
+        if "default" in user_config[key]:
+            settings[name] = str(user_config[key]["default"])
+        else:
+            assert user_config[key].get("required"), f"{key} : optionnel sans défaut"
+            settings[name] = "https://wp.example.test" if key.endswith("_url") else "x"
+    config, stderr = load_config(tmp_path, **settings)
+    assert config["test"]["verify_ssl"] is True
+    assert "DÉSACTIVÉE" not in stderr
