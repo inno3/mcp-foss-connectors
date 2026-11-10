@@ -5,7 +5,7 @@ MCP server for the [Dolibarr](https://www.dolibarr.org/) ERP/CRM REST API (Dolib
 Part of [**mcp-foss-connectors**](../README.md). Configured entirely through
 environment variables : no host, login or secret is baked into the code.
 
-**Version courante : 1.8.18, non publiée.** Voir le [CHANGELOG](CHANGELOG.md).
+**Version courante : 1.8.19, non publiée.** Voir le [CHANGELOG](CHANGELOG.md).
 
 Les tâches d'un projet non public dont le compte de la clef n'est pas contact sont
 désormais retrouvées par `GET tasks`, et un total qu'un masquage peut encore fausser
@@ -907,9 +907,9 @@ plus bas, 1.8.15) : `task_discovery` et `tasks_warning` accompagnent les totaux.
 Si des tâches peuvent manquer, `aggregates_complete` reste faux avec
 `reason="tasks_unverified"`, sans `next_cursor` : les totaux sont un minimum.
 
-Limite : le périmètre reste une tâche ou un projet, `aggregate="project"` rend donc
-une seule ligne. Une ventilation entre projets demanderait une requête par tâche de
-toute la base, ou une route d'agrégat côté Dolibarr.
+Avec `task_id` ou `project_id`, le périmètre reste cette tâche ou ce projet :
+`aggregate="project"` rend une seule ligne. Sans eux, la ventilation entre projets
+passe par un fournisseur d'extension, voir « Totaux de temps entre projets, 1.8.19 ».
 
 ### Lecture des temps bornée depuis 1.8.2
 
@@ -994,6 +994,45 @@ identifiant ne compte pas : c'est un contact de tiers, pas un utilisateur.
 
 Coût : une requête par tâche du projet, huit en parallèle. Sans filtre, aucune n'est
 faite. `dolibarr_list_task_contacts` donne le détail d'une tâche.
+
+### Totaux de temps entre projets, 1.8.19
+
+`dolibarr_list_time_entries(aggregate=...)` sans `task_id` ni `project_id` ventile
+toutes les heures par projet, personne, mois ou année, avec `user_id`, `date_start` et
+`date_end` facultatifs. L'API REST standard de Dolibarr n'a pas de route d'agrégat, et
+lire les tâches une à une coûtait 777 à 1 061 requêtes sur une production de 222
+projets, tâches masquées en plus. Ce mode s'appuie donc sur un fournisseur qu'une
+extension inscrit au démarrage :
+
+```python
+from dolibarr_mcp import server
+
+async def mon_fournisseur(group_by: str, user_id: int, date_start: str, date_end: str) -> dict:
+    ...  # une requête vers la route d'agrégat d'un module Dolibarr
+
+server.register_time_summary_provider(mon_fournisseur)
+```
+
+Le fournisseur rend `rows` (une ligne par groupe, `seconds`, `entries` et l'identité du
+groupe : `project_id`, `project_ref`, `project_title` ; `user_id`, `login` ; ou
+`period`), `scope` (`{"projects": "all" | "authorized", "authorized_count": n}`),
+`source` et, s'il le connaît, `total_seconds`. Les dates sont incluses et portent sur
+le jour GMT de l'horodatage de l'écriture, comme `date` en mode liste.
+
+| Situation | Réponse |
+|---|---|
+| Aucun fournisseur inscrit | message explicite, aucune lecture |
+| `scope.projects` vaut `all` | totaux certifiés, `aggregates_complete=true` |
+| `scope.projects` vaut `authorized` | `aggregates_complete=false`, `reason="scope_restricted"`, `scan_note` |
+| Total annoncé différent de la somme des lignes | `aggregates_complete=false`, `scan_note` |
+| Erreur, délai (`time_budget`) ou réponse illisible du fournisseur | message d'erreur, aucun total |
+| `cursor` fourni | refusé : une seule réponse rend tous les groupes |
+
+La réponse garde la forme des totaux de la 1.8.17 et ajoute `source`, `provider`,
+`scope` et `aggregates_scope`. `by_project` porte `project_id`, `project_ref`, `title`,
+`hours`, `seconds` et `entries` ; la clef reste la référence du projet, ou son ID.
+Un projet ou une personne sans identité est compté sous `sans_projet` ou
+`sans_utilisateur`, jamais écarté.
 
 ## Modulepart non servis par le cœur (1.8.7)
 
