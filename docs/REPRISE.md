@@ -5,12 +5,20 @@ Les chemins dont la cible existe ont été corrigés dans ce document. Ceux qui 
 `/home/jean/...` désignent des emplacements de l'ancien poste qui n'existent plus (worktrees
 retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 
-# Reprise du 09/11/2026 : Dolibarr 1.8.19, totaux de temps entre projets (non fusionnée)
+# Reprise du 09/11/2026 : Dolibarr 1.8.19, totaux de temps entre projets, fusionnée et installée le 10/11
 
 Demandé par Benjamin le 09/11/2026, suite de KB 262 #8070 (route `inno3dashboard` 6.82.0 en
 production depuis le 06/11). Lot `_lots_wt/2026-11-09-dolibarr-ventilation-projets`, branche
 `lot/2026-11-09-dolibarr-ventilation-projets` ici (base `main` `288ddf7`) et dans
-`inno3-mcp-extensions` (0.9.3, base `main` `378f8e3`). **Ni fusionné, ni installé, ni poussé.**
+`inno3-mcp-extensions` (0.9.3, base `main` `378f8e3`).
+
+Fusionnée le 10/11/2026 avec l'accord de Benjamin : `main` `b885671` ici, `a9bbfc7` dans
+l'extension. Installée le 10/11/2026 à 21:45, à chaud : **pas encore chargée** par le client
+(processus Dolibarr lancés le 09/11 à 10:17 et 22:11, encore en 1.8.18). Sauvegarde
+`.backup-dolibarr-erp-inno3-v2-2026-11-10-v1.8.18` dans
+`~/Sauvegarde/Archives/claude-extensions-anciennes-versions/`. Retour :
+`bascule-dolibarr-1.8.19.sh retour` dans `_lots_wt/2026-11-09-dolibarr-ventilation-projets/dist/`,
+puis redémarrage. **Non poussé.**
 
 ## Ce qui change
 
@@ -39,26 +47,47 @@ production depuis le 06/11). Lot `_lots_wt/2026-11-09-dolibarr-ventilation-proje
   `scripts/check_mcp_stdio.py` rend 1.8.19, 113 outils, stderr vide ; `register()` de
   l'extension inscrit `_inno3dashboard_time_summary`.
 
+## Fusion et installation du 10/11/2026
+
+- Fusions `--no-ff` construites dans des worktrees jetables (`integration/2026-11-10-ventilation`,
+  retirés ensuite), puis `main` avancé en avance rapide dans chaque clone. Aucun conflit :
+  `main` avait reçu WordPress 1.6.2 et des notes de reprise depuis la base du lot.
+- Sur les fusions : 2 103 réussis, 4 ignorés ici ; 537 réussis dans l'extension ; 0 connexion
+  hors boucle ; ruff propre.
+- Candidat `dist/candidat-1.8.19` : copie de l'installé où seuls changent `src/server.py` (de
+  `main`), la `version` du manifeste (les 113 `tools` installés sont gardés) et l'extension
+  0.9.3 de `src/lib`, construite hors ligne depuis `a9bbfc7`, avec un seul `dist-info`.
+- `scripts/check_mcp_stdio.py --server` sous `/usr/bin/python3`, sur le candidat puis sur
+  l'installé : 1.8.19, 113 outils, stderr vide.
+- Banc `dist/banc_totaux_entre_projets.py`, bundle lancé comme le client contre un faux
+  Dolibarr sur 127.0.0.1, relevés `dist/banc-1.8.19-candidat.json` et `-installe.json` : une
+  seule requête à la route, ventilation par projet et par personne certifiée ; portée
+  restreinte non certifiée ; route absente (501) et refus (403) rendus sans total, avec le
+  module ou les droits à vérifier ; `cursor` refusé sans requête ; `project_id` inchangé.
+- Bascule répétée sur copie : identique au candidat, seconde installation refusée, retour
+  identique au témoin. Réel : installé identique au candidat, `server.py` et `dolibarr.py`
+  identiques à `main`, réglages inchangés par empreinte.
+
 ## Non vérifié
 
-- Aucun appel réel : ni à la route par le connecteur, ni en recette.
+- Aucun appel réel : le client n'a pas encore rechargé le connecteur. Seul Benjamin peut le
+  redémarrer ; lancer le bundle hors du client demanderait de manipuler la clef, ce qui est exclu.
 - Droit `projet all lire` du compte de la clef : non vérifié. Sans lui, la route rendra
   `scope.projects="authorized"` et le connecteur ne certifiera pas les totaux.
 - Délai d'une route absente : `api_get` rejoue un 501 deux fois (1 s puis 2 s) avant l'erreur,
-  qui reste sous le budget de 20 s par défaut.
+  qui reste sous le budget de 20 s par défaut. Vu au banc : trois requêtes, puis l'erreur.
 
 ## Suite ordonnée
 
-1. Benjamin : accord pour fusionner les deux branches dans leurs `main` respectifs (conflit
-   attendu sur `docs/REPRISE.md` seulement).
-2. Installation dans le bundle Dolibarr : `src/server.py` de `main` et la version du manifeste
-   installé, plus l'extension 0.9.3 dans `lib/`, sauvegarde et script de retour comme pour la
-   1.8.18. Redémarrage complet du client (sous Linux, quitter l'application, pas seulement la
-   fenêtre).
+1. Fait le 10/11 : fusion et installation.
+2. Benjamin : redémarrage complet du client (sous Linux, quitter l'application, pas seulement
+   la fenêtre). Vérifier ensuite que les processus Dolibarr datent d'après le redémarrage.
 3. Recette en lecture seule : `aggregate="project"`, `user_id=5`, 2026, sans projet ; comparer
    `by_project` aux totaux de la route relevés le 06/11 (projets 46, 73, 175) et lire
    `scope.projects`.
-4. Push, sur accord.
+4. Push, sur accord : `main` d'ici est en avance sur `origin` (WordPress 1.6.2 et 1.8.19),
+   celui de l'extension aussi (0.9.3).
+5. Après la recette, retirer les deux worktrees du lot et leurs branches, fusionnées ; garder `dist/`.
 
 # Reprise du 09/11/2026 : WordPress 1.6.2, `wp_test_verify_ssl` vérifie par défaut
 
@@ -173,8 +202,8 @@ environnement (compté sans afficher les valeurs).
 ## Restent ouverts
 
 1. Tranché le 09/11/2026 : WordPress 1.6.2, défaut `"true"` (section du 09/11 en tête). `compact` est tranché.
-2. Fournisseur de la route d'agrégat (#8070) : écrit en 1.8.19 avec l'extension 0.9.3, branche
-   `lot/2026-11-09-dolibarr-ventilation-projets`, non fusionné (voir la reprise du 09/11 en tête).
+2. Fournisseur de la route d'agrégat (#8070) : 1.8.19 avec l'extension 0.9.3, fusionné et
+   installé le 10/11, recette réelle après redémarrage (voir la reprise du 09/11 en tête).
 3. Fait le 09/11/2026, accord de Benjamin : `2335650` poussé par son empreinte sur `origin` et
    `sauvegarde` (`2229a3f..2335650`, crochet `pre-push` vert : 2 076 réussis, 4 ignorés, ruff propre).
    Les dix worktrees `lot/` et `integration/` fusionnés sont retirés sans forcer (aucun fichier
