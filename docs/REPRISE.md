@@ -8,8 +8,26 @@ retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 # Reprise du 11/11/2026 : Nextcloud 1.5.2, racine d'envoi et filtre `path` de la recherche
 
 Défauts constatés le 10/11/2026 en classant une attestation reçue par mail. Branche
-`fix/nextcloud-upload-root-search-path`, base `main` `001c559`. **Non fusionnée, non
-construite, non installée, non poussée.**
+`fix/nextcloud-upload-root-search-path` (`1968835`), base `main` `001c559`, fusionnée en
+`--no-ff` le 11/11/2026 avec l'accord de Benjamin : `main` `fb42de5`. **Non poussée.**
+
+Installée à chaud le 11/11/2026 à 15:56 : **pas encore chargée** par le client, à
+redémarrer. Lot `_lots_wt/2026-11-11-nextcloud-envoi-recherche/dist/` :
+`construire-1.5.2.py` (repack de la 1.5.1 installée, seuls `src/server.py` de `main` et la
+`version` du manifeste changent, 960 entrées), `nextcloud-inno3-1.5.2.mcpb` sha256
+`0a53215be1447bf56a16ce1ba394a42987039e93dce6f14b315e3960d71306a6`, serveur sha256
+`190e642c07f6bd79dec4d810259365daf4c0d2ee3efa6ce47721f0a9622ff3f7`, identique à `main` et à
+l'installé. Sauvegarde `.backup-nextcloud-inno3-2026-11-11-v1.5.1` dans
+`~/Sauvegarde/Archives/claude-extensions-anciennes-versions/`. Retour :
+`bascule-nextcloud-1.5.2.sh retour`, puis redémarrage.
+
+Contrôles d'installation : la 1.5.1 installée était identique à `main` `001c559` (seuls ces
+changements partent) ; `check_mcp_stdio.py` sous `/usr/bin/python3` sur le candidat et sur la
+1.5.1 : 14 outils, même stderr (une ligne INFO) ; le serveur annonce la version de la
+bibliothèque `mcp` (1.27.0), pas celle du connecteur, d'où l'échec de `--version`, identique
+en 1.5.1. Bascule répétée sur copie : identique au candidat, second `installer` refusé,
+`retour` identique au témoin. Réel : installé identique au candidat, fichiers de réglages
+inchangés par date et taille, contenu non lu.
 
 - `nextcloud_upload_file(local_path=...)` : la racine d'envoi réelle était
   `NEXTCLOUD_UPLOAD_DIR` seule (réglée sur `~/Sync/inno3` en production), alors que les
@@ -24,9 +42,10 @@ construite, non installée, non poussée.**
 - Tests : `tests/test_nextcloud_defauts_2026_11_10.py`, 11 sur 13 en erreur sur `001c559`
   (les deux autres verrouillent le comportement historique), 13 sur 13 après correction.
   Suite complète : 2 116 réussis, 4 ignorés, ruff propre, interpréteur `_lots_wt/_venv-mcp`.
-- Non vérifié : construction du `.mcpb`, démarrage stdio, appel réel. Suite : fusion sur
-  accord, construction, installation à chaud, redémarrage du client, rejouer l'envoi de
-  l'attestation et la recherche sur `/01_Administration_Generale`.
+- Non vérifié : aucun appel réel. Suite : redémarrage du client par Benjamin, puis rejouer
+  l'envoi de l'attestation depuis la racine de téléchargement (`local_root` attendu :
+  `~/Downloads` résolu) et la recherche `attestation` sur `/01_Administration_Generale`
+  (`pages_scanned` et `conclusive` attendus) ; pousser `main` sur demande.
 
 # Reprise du 09/11/2026 : Dolibarr 1.8.19, totaux de temps entre projets, fusionnée et installée le 10/11
 
