@@ -5,6 +5,33 @@ Les chemins dont la cible existe ont été corrigés dans ce document. Ceux qui 
 `/home/jean/...` désignent des emplacements de l'ancien poste qui n'existent plus (worktrees
 retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 
+# Reprise du 11/11/2026 : Nextcloud 1.6.0, outils Collectifs
+
+Limite constatée le 11/11/2026 en créant le wiki Hermine (collectif `Hermine-25`, créé par
+le navigateur). Lot `_lots_wt/2026-11-11-nextcloud-collectifs`, branche
+`lot/2026-11-11-nextcloud-collectifs`, base `main` `47bb9e7`. **Non fusionnée, non
+construite, non installée, non poussée.**
+
+- Trois outils : `nextcloud_list_collectives`, `nextcloud_create_collective`,
+  `nextcloud_get_collective_page_url`. Détail dans `nextcloud_mcp/CHANGELOG.md` et la
+  section « Collectifs depuis 1.6.0 » du README Nextcloud.
+- API vérifiée sur les sources (pas sur l'instance) : Collectives `main` 4.8.0
+  (`appinfo/routes.php`, `CollectiveController`, `PageService::getPageLink`,
+  `PageInfo`) et circles `master` (`LocalController::members`, `membersAdd`).
+  Version de Collectives installée sur le Cloudron **à confirmer**.
+- Hypothèses non vérifiées en réel : forme exacte de `user_folder` (attendu
+  `/.Collectifs`), présence de `slug` dans les réponses de l'instance, URL sans
+  `index.php` (jolies URL actives sur Cloudron), droit d'ajout de membres via
+  `members/multi` pour le créateur propriétaire.
+- Tests : `tests/test_nextcloud_collectifs.py`, 36 sur 36 en erreur sur `main`,
+  36 sur 36 après. Suite complète 2 152 réussis, 4 ignorés, ruff propre,
+  interpréteur `_lots_wt/_venv-mcp`. `scripts/check_mcp_stdio.py` : 17 outils, les trois
+  nouveaux présents.
+- Suite : relire le diff, fusion sur accord, construction du `.mcpb`, installation,
+  redémarrage du client, recette réelle (lister → `Hermine-25` et ses membres ;
+  adresse d'une page Hermine ; création d'un collectif de test puis suppression par
+  l'interface).
+
 # Reprise du 11/11/2026 : Nextcloud 1.5.2, racine d'envoi et filtre `path` de la recherche
 
 Défauts constatés le 10/11/2026 en classant une attestation reçue par mail. Branche

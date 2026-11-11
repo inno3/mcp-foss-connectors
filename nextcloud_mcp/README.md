@@ -20,7 +20,7 @@ environment variables — no host, login or secret is baked into the code.
 | `NEXTCLOUD_UPLOAD_DIR` | no | Only directory `nextcloud_upload_file` may read from (`local_path` is always relative to it). Default: same as `NEXTCLOUD_DOWNLOAD_DIR`. |
 | `NEXTCLOUD_MAX_UPLOAD_BYTES` | no | Per-file cap for uploads, whatever the source. Default `26214400` (25 MB). |
 
-## Tools (14)
+## Tools (17)
 
 - `nextcloud_list_files` — Liste les fichiers et dossiers d'un chemin Nextcloud (PROPFIND)
 - `nextcloud_get_file_info` — Retourne les métadonnées d'un fichier ou dossier (PROPFIND depth=0)
@@ -33,9 +33,29 @@ environment variables — no host, login or secret is baked into the code.
 - `nextcloud_list_shares` — Liste les partages Nextcloud, avec filtre optionnel par chemin
 - `nextcloud_create_share` — Crée un partage Nextcloud
 - `nextcloud_delete_share` — Supprime un partage Nextcloud par son identifiant
+- `nextcloud_list_collectives` — Liste les collectifs (application Collectifs) : nom, identifiant d'URL, adresse, dossier WebDAV, membres de l'équipe
+- `nextcloud_create_collective` — Crée un collectif et son équipe (nom, emoji, membres optionnels)
+- `nextcloud_get_collective_page_url` — Adresse web d'un collectif ou d'une page, à partir du fichier Markdown ou de son identifiant
 - `nextcloud_search` — Recherche des fichiers dans Nextcloud par nom ou contenu
 - `nextcloud_status` — Retourne les informations de statut et la version du serveur Nextcloud
 - `nextcloud_user_info` — Retourne les informations de l'utilisateur Nextcloud connecté
+
+## Collectifs depuis 1.6.0
+
+Un collectif (application Collectives) est un wiki adossé à une équipe. Le créer
+avec `nextcloud_create_folder` sous le dossier des collectifs ne produit qu'un
+dossier ordinaire : passer par `nextcloud_create_collective`, qui appelle l'API
+OCS de l'application puis, si `members` est fourni, ajoute les membres à
+l'équipe (`alice`, `user:alice`, `group:<gid>`, `team:<circleId>`).
+
+Les pages restent des fichiers Markdown sous le dossier du collectif
+(`/.Collectifs/<nom>/Page.md`, ou `Page/Readme.md` pour une page qui a des
+sous-pages ; le dossier racine est le réglage `user_folder` de l'application) :
+les lire et les écrire avec les outils de fichiers. `nextcloud_get_collective_page_url`
+donne ensuite l'adresse web d'une page (`…/apps/collectives/Hermine-25/Installation-101`).
+
+Écrit d'après les sources de l'application Collectives 4.8 (API OCS `api/v1.0`) et des équipes
+(circles). Un 404 sur ces outils le signale explicitement.
 
 ## When a call fails, what the message tells you (1.4.0)
 

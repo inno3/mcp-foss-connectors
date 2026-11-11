@@ -2,8 +2,8 @@
   "manifest_version": "0.3",
   "name": "nextcloud-mcp",
   "display_name": "Nextcloud",
-  "version": "1.5.2",
-  "description": "Connecteur Nextcloud : fichiers (WebDAV), partages (OCS), recherche, statut utilisateur.",
+  "version": "1.6.0",
+  "description": "Connecteur Nextcloud : fichiers (WebDAV), partages (OCS), collectifs, recherche, statut utilisateur.",
   "author": {
     "name": "inno³",
     "url": "https://inno3.fr"
@@ -136,6 +136,18 @@
     {
       "name": "nextcloud_delete_share",
       "description": "Supprime un partage par son identifiant"
+    },
+    {
+      "name": "nextcloud_list_collectives",
+      "description": "Liste les collectifs (application Collectifs) : nom, identifiant, URL, dossier WebDAV, membres de l'équipe"
+    },
+    {
+      "name": "nextcloud_create_collective",
+      "description": "Crée un collectif et son équipe (nom, icône, membres optionnels) ; les pages restent des fichiers Markdown sous son dossier"
+    },
+    {
+      "name": "nextcloud_get_collective_page_url",
+      "description": "Adresse web d'un collectif ou d'une de ses pages, à partir du fichier Markdown ou de son identifiant"
     },
     {
       "name": "nextcloud_search",

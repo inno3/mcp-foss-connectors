@@ -1,5 +1,24 @@
 # Historique Nextcloud
 
+## 1.6.0 - 2026-11-11
+
+Limite constatée le 11/11/2026 en créant le wiki Hermine : aucune capacité sur
+l'application Collectifs, création et identifiant d'URL obtenus par le navigateur.
+
+- `nextcloud_list_collectives(include_members=True)` : nom, id, slug, `url_path`
+  (ex. `Hermine-25`), `url`, `folder` WebDAV, équipe et membres. Une équipe
+  illisible donne `members=null` et `members_error` sans faire échouer la liste.
+- `nextcloud_create_collective(name, emoji="", members=None)` : création par l'API de
+  l'application, puis ajout des membres à l'équipe. Membres mal formés refusés avant
+  toute écriture ; échec des membres après création signalé sans masquer le collectif
+  créé ; création jamais rejouée après une réponse perdue.
+- `nextcloud_get_collective_page_url(collective, page_path="", page_id=0)` : adresse
+  d'un collectif ou d'une page, calculée comme l'application (slug et id, ou titre et
+  `fileId` pour un collectif ancien), à partir du chemin WebDAV, d'un chemin relatif
+  avec ou sans `.md`, ou de l'id.
+- Messages d'erreur : le motif d'une enveloppe OCS v2 (`ocs.meta.message`) est extrait
+  au lieu du dictionnaire brut.
+
 ## 1.5.2 - 2026-11-11
 
 Défauts constatés le 10/11/2026 en classant une attestation reçue par mail.

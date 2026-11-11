@@ -20,6 +20,7 @@ import mimetypes
 import os
 import posixpath
 import re
+import unicodedata
 import urllib.parse
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -437,6 +438,16 @@ async def _ocs_post(endpoint: str, data: dict | None = None) -> Any:
     )
 
 
+async def _ocs_post_json(endpoint: str, payload: dict) -> Any:
+    """POST JSON sur l'API OCS (tableaux imbriqués : membres d'une équipe)."""
+    return await _request(
+        "POST",
+        _ocs_url(endpoint),
+        extra_headers={"OCS-APIRequest": "true"},
+        json=payload,
+    )
+
+
 async def _ocs_delete(endpoint: str) -> Any:
     """DELETE sur l'API OCS."""
     return await _request(
@@ -608,7 +619,13 @@ def _format_error(exc: Exception) -> str:
         status = exc.response.status_code
         try:
             body = exc.response.json()
-            msg = body.get("message") or body.get("error") or str(body)[:200]
+            # Enveloppe OCS v2 : le motif lisible est dans ocs.meta.message
+            # (Collectifs, Équipes). Sans cette lecture, l'appelant recevait
+            # le dictionnaire brut tronqué.
+            ocs_meta = body.get("ocs", {}).get("meta", {}) if isinstance(body, dict) else {}
+            msg = (body.get("message") or body.get("error")
+                   or (ocs_meta.get("message") if isinstance(ocs_meta, dict) else None)
+                   or str(body)[:200])
         except Exception:
             text = exc.response.text
             msg = _dav_error_message(text) or text[:200]
@@ -1920,6 +1937,442 @@ async def nextcloud_delete_share(share_id: int) -> str:
         return _compact({"ok": True, "share_id": share_id, "deleted": True})
     except Exception as exc:
         return _compact({"error": _format_error(exc)})
+
+
+# ---------------------------------------------------------------------------
+# Tools — Collectifs (application Collectives, API OCS v1.0)
+# ---------------------------------------------------------------------------
+#
+# Un collectif est un wiki adossé à une équipe (« circle ») : le créer par
+# MKCOL sous le dossier des collectifs ne crée qu'un dossier ordinaire, sans
+# équipe, sans membres et sans URL d'application. Les trois outils ci-dessous
+# passent par l'API de l'application ; les pages, elles, restent des fichiers
+# Markdown que les outils de fichiers lisent et écrivent directement.
+#
+# Références (application Collectives 4.x, équipes Nextcloud) :
+#   GET  /ocs/v2.php/apps/collectives/api/v1.0/collectives
+#   POST /ocs/v2.php/apps/collectives/api/v1.0/collectives           {name, emoji}
+#   GET  /ocs/v2.php/apps/collectives/api/v1.0/collectives/{id}/pages
+#   GET  /ocs/v2.php/apps/collectives/api/v1.0/settings/user/user_folder
+#   GET  /ocs/v2.php/apps/circles/circles/{circleId}/members
+#   POST /ocs/v2.php/apps/circles/circles/{circleId}/members/multi   {members: [{id, type}]}
+# Adresse d'un collectif : « {slug}-{id} » (ex. Hermine-25), ou son nom pour
+# un collectif antérieur aux slugs ; adresse d'une page : voir _page_link.
+
+_COLLECTIVES_API = "apps/collectives/api/v1.0"
+_COLLECTIVE_INDEX_PAGE = "Readme.md"
+_MEMBER_TYPES = {0: "single", 1: "user", 2: "group", 4: "mail", 8: "contact",
+                 16: "team", 10000: "app"}
+_MEMBER_LEVELS = {0: "none", 1: "member", 4: "moderator", 8: "admin", 9: "owner"}
+# Préfixes acceptés par nextcloud_create_collective(members=...) → type d'équipe.
+_MEMBER_PREFIXES = {"user": 1, "group": 2, "team": 16}
+
+
+def _collectives_app_url() -> str:
+    """Racine web de l'application (route collectives.start.index)."""
+    if not _NC_URL:
+        raise ValueError("NEXTCLOUD_URL doit être configuré.")
+    return f"{_NC_URL}/apps/collectives/"
+
+
+def _collective_url_path(collective: dict) -> str:
+    """Segment d'URL d'un collectif, comme Collective::getUrlPath()."""
+    slug = collective.get("slug")
+    if slug:
+        return f"{slug}-{collective.get('id')}"
+    return str(collective.get("name") or "")
+
+
+def _collective_url(collective: dict) -> str:
+    return _collectives_app_url() + urllib.parse.quote(_collective_url_path(collective), safe="")
+
+
+def _page_link(collective: dict, page: dict) -> str:
+    """URL absolue d'une page, comme PageService::getPageLink() de l'application.
+
+    Page avec slug : « {collectif}/{slug}-{id} ». Sans slug (collectif ancien) :
+    « {collectif}/{dossier}/{titre}?fileId={id} », sans titre pour une page
+    d'index (Readme.md) et sans fileId pour la page d'accueil.
+    """
+    parts = [urllib.parse.quote(_collective_url_path(collective), safe="")]
+    query = ""
+    if page.get("slug"):
+        parts.append(urllib.parse.quote(f"{page['slug']}-{page.get('id')}", safe=""))
+    else:
+        file_path = page.get("filePath") or ""
+        if file_path:
+            parts.append("/".join(urllib.parse.quote(seg, safe="")
+                                  for seg in file_path.split("/")))
+        if page.get("fileName") != _COLLECTIVE_INDEX_PAGE:
+            parts.append(urllib.parse.quote(str(page.get("title") or ""), safe=""))
+        if page.get("parentId") not in (0, None):
+            query = f"?fileId={page.get('id')}"
+    return _collectives_app_url() + "/".join(p for p in parts if p) + query
+
+
+def _nfc_path(path: str) -> str:
+    """Chemin normalisé pour comparaison : NFC, slash initial, sans slash final."""
+    clean = posixpath.normpath("/" + unicodedata.normalize("NFC", path.strip()).lstrip("/"))
+    return "/" if clean in ("/", "//") else clean
+
+
+async def _collectives_folder() -> tuple[str | None, str | None]:
+    """Dossier des collectifs de l'utilisateur (réglage user_folder) et avertissement.
+
+    L'application le fixe à la première ouverture, dans la langue de
+    l'utilisateur (« /.Collectifs » en français). Vide ou illisible : None, et
+    l'avertissement le dit plutôt que de deviner un chemin.
+    """
+    try:
+        data = _extract_ocs_data(
+            await _ocs_get(f"{_COLLECTIVES_API}/settings/user/user_folder"))
+    except Exception as exc:
+        return None, f"Dossier des collectifs illisible : {_format_error(exc)}"
+    folder = data.get("user_folder") if isinstance(data, dict) else None
+    if not folder:
+        return None, ("Dossier des collectifs non défini pour cet utilisateur : "
+                      "ouvrir une fois l'application Collectifs dans le navigateur.")
+    return "/" + str(folder).strip("/"), None
+
+
+def _collective_folder(collective: dict, root: str | None) -> str | None:
+    if not root or not collective.get("name"):
+        return None
+    return f"{root.rstrip('/')}/{collective['name']}"
+
+
+def _collective_summary(collective: dict, root: str | None) -> dict:
+    return {
+        "id": collective.get("id"),
+        "name": collective.get("name"),
+        "emoji": collective.get("emoji"),
+        "slug": collective.get("slug"),
+        "url_path": _collective_url_path(collective),
+        "url": _collective_url(collective),
+        "folder": _collective_folder(collective, root),
+        "circle_id": collective.get("circleId"),
+        "level": _MEMBER_LEVELS.get(collective.get("level"), collective.get("level")),
+        "can_edit": collective.get("canEdit"),
+        "can_share": collective.get("canShare"),
+    }
+
+
+async def _team_members(circle_id: str) -> list[dict]:
+    """Membres d'une équipe, via l'API des équipes (circles)."""
+    response = await _ocs_get(
+        f"apps/circles/circles/{urllib.parse.quote(circle_id, safe='')}/members")
+    data = _extract_ocs_data(response)
+    members = data if isinstance(data, list) else []
+    return [
+        {
+            "id": m.get("userId"),
+            "display_name": m.get("displayName"),
+            "type": _MEMBER_TYPES.get(m.get("userType"), m.get("userType")),
+            "level": _MEMBER_LEVELS.get(m.get("level"), m.get("level")),
+            "status": m.get("status"),
+        }
+        for m in members if isinstance(m, dict)
+    ]
+
+
+async def _fetch_collectives() -> list[dict]:
+    data = _extract_ocs_data(await _ocs_get(f"{_COLLECTIVES_API}/collectives"))
+    items = data.get("collectives", []) if isinstance(data, dict) else []
+    return [c for c in items if isinstance(c, dict)]
+
+
+def _collectives_hint(exc: Exception) -> str:
+    """Erreur formatée, avec l'hypothèse « application absente » sur un 404."""
+    message = _format_error(exc)
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+        message = _append_sentence(
+            message, " L'application Collectifs est peut-être absente ou désactivée "
+            "sur cette instance, ou l'objet demandé n'existe pas.")
+    return message
+
+
+def _parse_member_specs(members: list[str]) -> list[dict]:
+    """« alice », « user:alice », « group:equipe », « team:<circleId> » → {id, type}."""
+    parsed: list[dict] = []
+    for raw in members:
+        spec = str(raw).strip()
+        prefix, sep, ident = spec.partition(":")
+        if sep and prefix in _MEMBER_PREFIXES:
+            kind, ident = _MEMBER_PREFIXES[prefix], ident.strip()
+        else:
+            kind, ident = 1, spec
+        if not ident:
+            raise ValueError(f"Membre vide ou mal formé : {raw!r}. Formats : "
+                             "« alice », « user:alice », « group:<gid> », « team:<id> ».")
+        parsed.append({"id": ident, "type": kind})
+    return parsed
+
+
+@mcp.tool()
+async def nextcloud_list_collectives(include_members: bool = True) -> str:
+    """Liste les collectifs (wikis de l'application Collectifs) accessibles.
+
+    Params :
+      include_members (bool, défaut True) — lit aussi les membres de l'équipe de
+                      chaque collectif (un appel par collectif).
+
+    Retourne, pour chaque collectif : id, name, emoji, slug, url_path (ex.
+    « Hermine-25 »), url (adresse web), folder (dossier WebDAV, ex.
+    « /.Collectifs/Hermine »), circle_id, level de l'utilisateur, can_edit,
+    can_share, et members (id, display_name, type, level, status). Une équipe
+    illisible donne members=null et members_error, sans faire échouer la liste.
+
+    Les pages d'un collectif sont des fichiers Markdown sous `folder`
+    (« Page.md », ou « Page/Readme.md » pour une page qui a des sous-pages) :
+    les lire et les écrire avec nextcloud_list_files, nextcloud_download_file et
+    nextcloud_upload_file. nextcloud_get_collective_page_url en donne l'adresse.
+    """
+    try:
+        collectives = await _fetch_collectives()
+        root, warning = await _collectives_folder()
+        out = []
+        for collective in collectives:
+            entry = _collective_summary(collective, root)
+            if include_members:
+                circle_id = collective.get("circleId")
+                if not circle_id:
+                    entry["members"] = None
+                    entry["members_error"] = "Équipe du collectif non communiquée par l'application."
+                else:
+                    try:
+                        entry["members"] = await _team_members(str(circle_id))
+                    except Exception as exc:
+                        entry["members"] = None
+                        entry["members_error"] = _format_error(exc)
+            out.append(entry)
+        result: dict[str, Any] = {
+            "count": len(out),
+            "collectives_folder": root,
+            "collectives": out,
+        }
+        if warning:
+            result["warning"] = warning
+        return _compact(result)
+    except Exception as exc:
+        return _compact({"error": _collectives_hint(exc)})
+
+
+@mcp.tool()
+async def nextcloud_create_collective(
+    name: str,
+    emoji: str = "",
+    members: list[str] | None = None,
+) -> str:
+    """Crée un collectif (wiki de l'application Collectifs) et son équipe.
+
+    Ne pas utiliser nextcloud_create_folder pour cela : un dossier créé sous le
+    dossier des collectifs n'est pas un collectif.
+
+    Params :
+      name    (str) — nom du collectif ; c'est aussi le nom de son dossier et de
+                      son équipe. Refusé si un collectif ou une équipe porte déjà ce nom.
+      emoji   (str, optionnel) — icône, un emoji (ex. « 📚 »).
+      members (list[str], optionnel) — membres ajoutés à l'équipe après création :
+                      « alice » ou « user:alice » (compte), « group:<gid> » (groupe),
+                      « team:<circleId> » (autre équipe). Le créateur est propriétaire.
+
+    Retourne ok, collective (mêmes champs que nextcloud_list_collectives, dont
+    url et folder), info (message de l'application), et, si des membres sont
+    demandés, members_added et members (relus). Si la création réussit mais que
+    l'ajout des membres échoue, la réponse garde ok=true, members_added=false et
+    members_error : NE PAS rejouer la création (le nom serait refusé), ajouter
+    les membres par l'interface Équipes.
+
+    En cas d'erreur réseau sur la création, l'état est inconnu : vérifier avec
+    nextcloud_list_collectives avant de rejouer.
+
+    La page d'accueil (Readme.md) et les autres pages sont ensuite des fichiers
+    Markdown sous `folder`, à écrire avec nextcloud_upload_file.
+    """
+    try:
+        clean = (name or "").strip()
+        if not clean:
+            return _compact({"error": "Le nom du collectif est obligatoire."})
+        specs = _parse_member_specs(members or [])
+        payload: dict[str, Any] = {"name": clean}
+        if emoji.strip():
+            payload["emoji"] = emoji.strip()
+        data = _extract_ocs_data(
+            await _ocs_post_json(f"{_COLLECTIVES_API}/collectives", payload))
+        collective = data.get("collective") if isinstance(data, dict) else None
+        if not isinstance(collective, dict):
+            return _compact({"error": (
+                "Réponse de création illisible : vérifier avec "
+                "nextcloud_list_collectives avant de rejouer."), "response": data})
+        root, warning = await _collectives_folder()
+        result: dict[str, Any] = {
+            "ok": True,
+            "collective": _collective_summary(collective, root),
+            "info": data.get("info") or None,
+        }
+        if warning:
+            result["warning"] = warning
+        if specs:
+            circle_id = collective.get("circleId")
+            try:
+                if not circle_id:
+                    raise ValueError("équipe du collectif non communiquée par l'application.")
+                await _ocs_post_json(
+                    f"apps/circles/circles/{urllib.parse.quote(str(circle_id), safe='')}"
+                    "/members/multi",
+                    {"members": specs},
+                )
+            except Exception as exc:
+                result["members_added"] = False
+                result["members_error"] = _format_error(exc)
+                result["members_requested"] = specs
+                result["warning"] = _append_sentence(
+                    result.get("warning") or "",
+                    " Collectif créé, membres non ajoutés : ne pas rejouer la création ; "
+                    "ajouter les membres par l'interface Équipes.").strip()
+                return _compact(result)
+            result["members_added"] = True
+            try:
+                result["members"] = await _team_members(str(circle_id))
+            except Exception as exc:
+                result["members"] = None
+                result["members_error"] = _format_error(exc)
+        return _compact(result)
+    except ValueError as exc:
+        return _compact({"error": str(exc)})
+    except Exception as exc:
+        message = _collectives_hint(exc)
+        if getattr(exc, "write_state", "") == "inconnu" or (
+                isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code >= 500):
+            message = _append_sentence(
+                message, " Relire avec nextcloud_list_collectives avant toute nouvelle "
+                "tentative : le collectif existe peut-être déjà.")
+        return _compact({"error": message})
+
+
+def _match_collective(collectives: list[dict], ref: str) -> dict | None:
+    """Par id numérique, par nom (casse ignorée) ou par segment d'URL (« Hermine-25 »)."""
+    ref = ref.strip()
+    for c in collectives:
+        if ref.isdigit() and str(c.get("id")) == ref:
+            return c
+    folded = unicodedata.normalize("NFC", ref).casefold()
+    for c in collectives:
+        if unicodedata.normalize("NFC", str(c.get("name") or "")).casefold() == folded:
+            return c
+    for c in collectives:
+        if _collective_url_path(c) == ref:
+            return c
+    return None
+
+
+def _page_dav_path(page: dict, folder: str | None) -> str | None:
+    base = page.get("collectivePath") or (folder or "").lstrip("/")
+    if not base:
+        return None
+    parts = [base.strip("/"), (page.get("filePath") or "").strip("/"), page.get("fileName") or ""]
+    return _nfc_path("/".join(p for p in parts if p))
+
+
+@mcp.tool()
+async def nextcloud_get_collective_page_url(
+    collective: str,
+    page_path: str = "",
+    page_id: int = 0,
+) -> str:
+    """Donne l'adresse web d'un collectif ou d'une de ses pages.
+
+    Params :
+      collective (str) — id, nom (casse ignorée) ou segment d'URL (« Hermine-25 »).
+      page_path  (str, optionnel) — fichier de la page : chemin WebDAV complet
+                 (« /.Collectifs/Hermine/Installation.md ») ou relatif au
+                 collectif (« Installation.md », « Guide/Readme.md »). L'extension
+                 peut être omise : « Guide » trouve « Guide.md » ou « Guide/Readme.md ».
+      page_id    (int, optionnel) — identifiant de fichier de la page.
+      Sans page_path ni page_id : adresse de la page d'accueil du collectif.
+
+    Retourne url, collective (id, name, url, folder) et page (id, title, path,
+    parent_id). Les pages sont des fichiers Markdown sous le dossier du
+    collectif, créés et modifiés avec les outils de fichiers ; une page qui
+    vient d'être déposée par WebDAV peut n'apparaître qu'après le prochain
+    passage de l'application sur le dossier (rejouer l'appel si elle est
+    annoncée introuvable juste après son dépôt).
+    """
+    try:
+        collectives = await _fetch_collectives()
+        target = _match_collective(collectives, collective or "")
+        if target is None:
+            return _compact({
+                "error": f"Collectif introuvable : {collective!r}.",
+                "available": [
+                    {"id": c.get("id"), "name": c.get("name"),
+                     "url_path": _collective_url_path(c)} for c in collectives],
+            })
+        root, warning = await _collectives_folder()
+        folder = _collective_folder(target, root)
+        summary = {"id": target.get("id"), "name": target.get("name"),
+                   "url": _collective_url(target), "folder": folder}
+        if not page_path.strip() and not page_id:
+            result: dict[str, Any] = {"url": summary["url"], "collective": summary, "page": None}
+            if warning:
+                result["warning"] = warning
+            return _compact(result)
+
+        data = _extract_ocs_data(await _ocs_get(
+            f"{_COLLECTIVES_API}/collectives/{target.get('id')}/pages"))
+        pages = data.get("pages", []) if isinstance(data, dict) else []
+        pages = [p for p in pages if isinstance(p, dict)]
+
+        candidates: list[str] = []
+        if page_path.strip():
+            raw = page_path.strip()
+            if not raw.startswith("/"):
+                base = folder or ("/" + str(pages[0].get("collectivePath") or "").strip("/")
+                                  if pages else None)
+                if not base or base == "/":
+                    return _compact({"error": (
+                        "Chemin relatif impossible à résoudre : dossier du collectif "
+                        "inconnu. Donner le chemin WebDAV complet ou page_id."),
+                        "warning": warning})
+                raw = f"{base}/{raw}"
+            wanted = _nfc_path(raw)
+            candidates = [wanted]
+            if not wanted.endswith(".md"):
+                candidates += [wanted + ".md", f"{wanted}/{_COLLECTIVE_INDEX_PAGE}"]
+
+        found = None
+        for page in pages:
+            if page_id and page.get("id") != page_id:
+                continue
+            if candidates and _page_dav_path(page, folder) not in candidates:
+                continue
+            found = page
+            break
+        if found is None:
+            return _compact({
+                "error": ("Page introuvable dans le collectif "
+                          f"{target.get('name')!r} (page_path={page_path!r}, "
+                          f"page_id={page_id or None}). Vérifier le fichier avec "
+                          "nextcloud_list_files ; une page tout juste déposée peut "
+                          "demander quelques instants avant d'être indexée."),
+                "collective": summary,
+                "pages_scanned": len(pages),
+            })
+        result = {
+            "url": _page_link(target, found),
+            "collective": summary,
+            "page": {
+                "id": found.get("id"),
+                "title": found.get("title"),
+                "path": _page_dav_path(found, folder),
+                "parent_id": found.get("parentId"),
+            },
+        }
+        if warning:
+            result["warning"] = warning
+        return _compact(result)
+    except Exception as exc:
+        return _compact({"error": _collectives_hint(exc)})
 
 
 # ---------------------------------------------------------------------------

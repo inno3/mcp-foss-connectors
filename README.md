@@ -30,7 +30,7 @@ Le constructeur refuse les paquets extérieurs, y compris via un lien symbolique
 | **WordPress** | `wordpress-mcp` | 34 | WP REST API (+ ACF) | Application Password |
 | **n8n** | `n8n-mcp` | 22 | n8n public REST API | `X-N8N-API-KEY` |
 | **Matrix** | `matrix-mcp` | 22 | Matrix client-server API | access token |
-| **Nextcloud** | `nextcloud-mcp` | 14 | WebDAV + OCS API | app password |
+| **Nextcloud** | `nextcloud-mcp` | 17 | WebDAV + OCS API | app password |
 | **HedgeDoc** | `hedgedoc-mcp` | 8 | HedgeDoc 1.x API | session / API token |
 | **GitLab** | `gitlab-mcp` | 18 | GitLab REST API v4 | personal access token |
 
