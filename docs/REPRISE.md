@@ -5,6 +5,29 @@ Les chemins dont la cible existe ont été corrigés dans ce document. Ceux qui 
 `/home/jean/...` désignent des emplacements de l'ancien poste qui n'existent plus (worktrees
 retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 
+# Reprise du 11/11/2026 : Nextcloud 1.5.2, racine d'envoi et filtre `path` de la recherche
+
+Défauts constatés le 10/11/2026 en classant une attestation reçue par mail. Branche
+`fix/nextcloud-upload-root-search-path`, base `main` `001c559`. **Non fusionnée, non
+construite, non installée, non poussée.**
+
+- `nextcloud_upload_file(local_path=...)` : la racine d'envoi réelle était
+  `NEXTCLOUD_UPLOAD_DIR` seule (réglée sur `~/Sync/inno3` en production), alors que les
+  connecteurs mail écrivent sous la racine de téléchargement. Désormais : racine d'envoi
+  puis racine de téléchargement, même confinement, `NEXTCLOUD_SAVE_DIRS` toujours exclue.
+  Arbitrage : cela élargit la lecture à `~/Downloads` même quand une racine d'envoi
+  distincte est configurée ; c'est la racine documentée par défaut et le connecteur y écrit
+  déjà. À revoir si Benjamin veut une option pour le désactiver.
+- `nextcloud_search(path=...)` : le filtre reste côté client (l'API Unified Search ne
+  restreint pas par dossier), mais l'outil enchaîne jusqu'à 8 pages serveur et rend
+  `conclusive=false` + `warning` quand la borne est atteinte.
+- Tests : `tests/test_nextcloud_defauts_2026_11_10.py`, 11 sur 13 en erreur sur `001c559`
+  (les deux autres verrouillent le comportement historique), 13 sur 13 après correction.
+  Suite complète : 2 116 réussis, 4 ignorés, ruff propre, interpréteur `_lots_wt/_venv-mcp`.
+- Non vérifié : construction du `.mcpb`, démarrage stdio, appel réel. Suite : fusion sur
+  accord, construction, installation à chaud, redémarrage du client, rejouer l'envoi de
+  l'attestation et la recherche sur `/01_Administration_Generale`.
+
 # Reprise du 09/11/2026 : Dolibarr 1.8.19, totaux de temps entre projets, fusionnée et installée le 10/11
 
 Demandé par Benjamin le 09/11/2026, suite de KB 262 #8070 (route `inno3dashboard` 6.82.0 en

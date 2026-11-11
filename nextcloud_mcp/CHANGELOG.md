@@ -1,5 +1,20 @@
 # Historique Nextcloud
 
+## 1.5.2 - 2026-11-11
+
+Défauts constatés le 10/11/2026 en classant une attestation reçue par mail.
+
+- `nextcloud_upload_file(local_path=...)` cherche le fichier sous la racine d'envoi
+  `NEXTCLOUD_UPLOAD_DIR`, puis sous la racine de téléchargement `NEXTCLOUD_DOWNLOAD_DIR`.
+  Avec la racine d'envoi réglée sur le dossier synchronisé, une pièce jointe enregistrée
+  par un connecteur mail ne pouvait partir qu'en base64. Même confinement sur chaque
+  racine ; `NEXTCLOUD_SAVE_DIRS` reste hors lecture. La réponse ajoute `local_root`, un
+  refus ajoute `upload_roots` (`upload_root` et `upload_root_configured` conservés).
+- `nextcloud_search(path=...)` enchaîne les pages serveur jusqu'à remplir une page
+  filtrée, épuiser les résultats ou lire 8 pages. Nouveaux champs `pages_scanned` et,
+  avec un filtre, `conclusive` et `warning` : un zéro non concluant n'est plus muet.
+  Sans filtre, une seule page, comme avant. Schémas d'entrée inchangés.
+
 ## 1.5.1 - 2026-11-06
 
 - Recette réelle de la 1.5.0 : Claude Desktop transmet `${user_config.x}` tel quel

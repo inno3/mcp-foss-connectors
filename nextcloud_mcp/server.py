@@ -146,6 +146,11 @@ _EXTRA_MIME_TYPES = {
 # à cette valeur. Le demander explicitement permet de détecter la troncature
 # (nombre d'entrées == plafond) au lieu de la subir en silence.
 _SEARCH_LIMIT = 25
+# Pages serveur lues au plus par appel quand un filtre `path` est donné : le
+# filtre étant appliqué côté client, une page peut sortir vide alors que la
+# suite contient des résultats. La borne garde l'appel court ; au-delà, la
+# réponse rend un curseur et `conclusive=false`.
+_SEARCH_MAX_PAGES = 8
 
 # ---------------------------------------------------------------------------
 # Helpers URL
@@ -744,11 +749,49 @@ def _resolve_save_path(save_path: str, remote_path: str = "") -> str:
     return target
 
 
+def _upload_roots() -> list[str]:
+    """Racines où local_path est cherché, résolues, dans l'ordre de recherche.
+
+    La racine d'envoi d'abord, puis la racine de téléchargement : c'est là que
+    nextcloud_download_file et les connecteurs mail déposent leurs fichiers.
+    Défaut du 10/11/2026 : avec NEXTCLOUD_UPLOAD_DIR réglée sur le dossier
+    synchronisé, une pièce jointe enregistrée sous ~/Downloads ne pouvait
+    partir qu'en base64. NEXTCLOUD_SAVE_DIRS n'en fait pas partie : pouvoir
+    écrire dans un dossier ne donne pas le droit d'en envoyer le contenu.
+    """
+    roots: list[str] = []
+    for raw in (_NC_UPLOAD_DIR, _NC_DOWNLOAD_DIR):
+        if not raw:
+            continue
+        root = os.path.realpath(os.path.expanduser(raw))
+        if root not in roots:
+            roots.append(root)
+    return roots
+
+
+def _locate_upload_path(local_path: str) -> tuple[str, str]:
+    """Rend (fichier, racine) pour local_path, ou lève ValueError.
+
+    Chaque racine applique le même confinement (relatif, sans `..`, symlink
+    sortant refusé). La première racine où le chemin existe l'emporte ; s'il
+    n'existe nulle part, l'erreur nomme le chemin sous la racine d'envoi et
+    les autres racines consultées.
+    """
+    roots = _upload_roots()
+    first = ""
+    for root in roots:
+        target = _resolve_local_path(local_path, root, "local_path", "NEXTCLOUD_UPLOAD_DIR")
+        first = first or target
+        if os.path.exists(target):
+            return target, root
+    others = roots[1:]
+    suffix = f" (cherché aussi sous {', '.join(others)})" if others else ""
+    raise ValueError(f"{first} introuvable{suffix}")
+
+
 def _resolve_upload_path(local_path: str) -> str:
     """Résout un chemin de lecture locale (téléversement)."""
-    return _resolve_local_path(
-        local_path, _NC_UPLOAD_DIR, "local_path", "NEXTCLOUD_UPLOAD_DIR"
-    )
+    return _locate_upload_path(local_path)[0]
 
 
 def _check_save_target(target: str, overwrite: bool) -> None:
@@ -1545,15 +1588,26 @@ async def nextcloud_upload_file(
                              tolérés ; un base64 invalide est refusé, jamais
                              décodé partiellement.
       local_path     (str) — fichier LOCAL à téléverser, chemin obligatoirement
-                             RELATIF à la racine d'envoi NEXTCLOUD_UPLOAD_DIR
-                             du poste qui execute le connecteur, pas au
-                             conteneur de la session appelante
-                             (défaut : la racine de téléchargement
-                             NEXTCLOUD_DOWNLOAD_DIR, elle-même ~/Downloads par
-                             défaut). Absolu, `..` et symlink sortant sont
-                             refusés : sans ce garde-fou, l'outil recopie vers
-                             un dossier possiblement partagé n'importe quel
-                             fichier lisible par le processus.
+                             RELATIF, cherché sur le poste qui exécute le
+                             connecteur (pas dans le conteneur de la session
+                             appelante), dans cet ordre :
+                               1. la racine d'envoi NEXTCLOUD_UPLOAD_DIR ;
+                               2. la racine de téléchargement
+                                  NEXTCLOUD_DOWNLOAD_DIR (~/Downloads par
+                                  défaut), où écrivent nextcloud_download_file
+                                  et les connecteurs mail : une pièce jointe
+                                  enregistrée avec un save_path relatif s'envoie
+                                  avec le même chemin relatif.
+                             La première racine où le fichier existe l'emporte ;
+                             la réponse la nomme dans `local_root`. Sans
+                             NEXTCLOUD_UPLOAD_DIR, les deux racines sont
+                             confondues. Les dossiers de NEXTCLOUD_SAVE_DIRS ne
+                             sont PAS lisibles ici. Absolu, `..` et symlink
+                             sortant sont refusés : sans ce garde-fou, l'outil
+                             recopie vers un dossier possiblement partagé
+                             n'importe quel fichier lisible par le processus.
+                             En cas de refus, `upload_roots` liste les racines
+                             réellement consultées, résolues.
 
     Params complémentaires :
       path         (str)  — chemin absolu cible dans Nextcloud (ex: /Notes/todo.txt).
@@ -1612,12 +1666,14 @@ async def nextcloud_upload_file(
             elif source == "content_base64":
                 payload = _decode_base64(content_base64)
             else:
-                payload = _read_local_file(_resolve_upload_path(local_path))
+                local_file, local_root = _locate_upload_path(local_path)
+                payload = _read_local_file(local_file)
         except ValueError as exc:
-            refusal = {"error": str(exc)}
+            refusal: dict[str, Any] = {"error": str(exc)}
             if source == "local_path":
                 refusal["upload_root"] = os.path.realpath(_NC_UPLOAD_DIR)
                 refusal["upload_root_configured"] = _NC_UPLOAD_DIR
+                refusal["upload_roots"] = _upload_roots()
             return _compact(refusal)
 
         if len(payload) > _MAX_UPLOAD_BYTES:
@@ -1679,6 +1735,8 @@ async def nextcloud_upload_file(
             "content_type": ctype,
             "sha256": digest,
         }
+        if source == "local_path":
+            result["local_root"] = local_root
         # Read-after-write : une taille annoncée par l'appelant ne prouve rien,
         # c'est le serveur qui dit ce qu'il a stocké.
         try:
@@ -1894,60 +1952,108 @@ async def nextcloud_search(query: str, path: str = "/", cursor: str = "") -> str
 
     Params :
       query  (str) — sous-chaîne à chercher dans les noms de fichiers.
-      path   (str) — ne conserver que les résultats sous ce chemin. Le filtre
-                     est appliqué côté client : il s'exerce sur la page de
-                     résultats renvoyée, pas sur l'index.
+      path   (str) — ne conserver que les résultats sous ce chemin. L'API ne
+                     sait pas restreindre la recherche à un dossier : le filtre
+                     est appliqué côté client, page après page. Avec un
+                     filtre, l'outil enchaîne les pages serveur (25 entrées
+                     chacune) jusqu'à remplir une page filtrée, épuiser les
+                     résultats ou atteindre 8 pages (200 entrées).
       cursor (str) — curseur de pagination renvoyé par un appel précédent.
 
-    Le serveur plafonne la page à 25 entrées : `truncated=true` signale que
-    d'autres résultats existent et qu'il faut rappeler l'outil avec `cursor`.
+    Réponse :
+      count          — résultats rendus, après filtre.
+      server_entries — entrées lues côté serveur, toutes pages confondues.
+      pages_scanned  — pages serveur lues dans cet appel.
+      truncated      — d'autres résultats peuvent exister : rappeler l'outil
+                       avec `cursor`.
+      conclusive     — avec un filtre `path` seulement. false : la borne de
+                       pages a été atteinte (ou le curseur serveur n'avance
+                       plus) avant la fin des résultats, un `count` faible ou
+                       nul ne prouve PAS l'absence de fichier sous ce chemin ;
+                       `warning` le dit. Rappeler avec `cursor`, ou lister le
+                       dossier avec nextcloud_list_files.
     """
     try:
-        params: dict = {"term": query, "limit": _SEARCH_LIMIT}
-        if cursor:
-            params["cursor"] = cursor
-        response = await _request(
-            "GET",
-            f"{_NC_URL}/ocs/v2.php/search/providers/files/search",
-            extra_headers={"OCS-APIRequest": "true"},
-            params=params,
-        )
-        data = response.get("ocs", {}).get("data", {}) if isinstance(response, dict) else {}
-        entries = data.get("entries") or []
-
-        results = []
         prefix = _normalize_path(path) if path else "/"
-        for entry in entries:
-            entry_path = _search_entry_path(entry)
-            if prefix != "/" and entry_path and not (
-                entry_path == prefix or entry_path.startswith(prefix + "/")
-            ):
-                continue
-            item = {"title": entry.get("title"), "resourceUrl": entry.get("resourceUrl")}
-            if entry_path:
-                item["path"] = entry_path
-            else:
-                # Pas de chemin exploitable : la subline reste le seul repère.
-                item["subline"] = entry.get("subline")
-            results.append(item)
+        filtered = prefix != "/"
+        max_pages = _SEARCH_MAX_PAGES if filtered else 1
 
-        # La troncature se mesure sur ce que le SERVEUR a renvoyé, pas sur ce
-        # qui survit au filtre de chemin : sinon une page entièrement filtrée
-        # passerait pour une fin de résultats.
-        truncated = len(entries) >= _SEARCH_LIMIT
+        results: list[dict] = []
+        server_entries = 0
+        pages = 0
+        current = cursor or ""
+        next_cursor = None
+        truncated = False
+        stalled = False
+        while True:
+            params: dict = {"term": query, "limit": _SEARCH_LIMIT}
+            if current:
+                params["cursor"] = current
+            response = await _request(
+                "GET",
+                f"{_NC_URL}/ocs/v2.php/search/providers/files/search",
+                extra_headers={"OCS-APIRequest": "true"},
+                params=params,
+            )
+            pages += 1
+            data = response.get("ocs", {}).get("data", {}) if isinstance(response, dict) else {}
+            entries = data.get("entries") or []
+            server_entries += len(entries)
+
+            for entry in entries:
+                entry_path = _search_entry_path(entry)
+                if filtered and entry_path and not (
+                    entry_path == prefix or entry_path.startswith(prefix + "/")
+                ):
+                    continue
+                item = {"title": entry.get("title"), "resourceUrl": entry.get("resourceUrl")}
+                if entry_path:
+                    item["path"] = entry_path
+                else:
+                    # Pas de chemin exploitable : la subline reste le seul repère.
+                    item["subline"] = entry.get("subline")
+                results.append(item)
+
+            # La troncature se mesure sur ce que le SERVEUR a renvoyé, pas sur
+            # ce qui survit au filtre de chemin : sinon une page entièrement
+            # filtrée passerait pour une fin de résultats.
+            truncated = len(entries) >= _SEARCH_LIMIT
+            raw_next = data.get("cursor")
+            next_cursor = str(raw_next) if raw_next not in (None, "") else None
+            if not truncated or not next_cursor:
+                break
+            if next_cursor == current:
+                # Un curseur qui n'avance pas relirait la même page sans fin.
+                stalled = True
+                break
+            if len(results) >= _SEARCH_LIMIT or pages >= max_pages:
+                break
+            current = next_cursor
+
         out: dict[str, Any] = {
             "query": query,
             "count": len(results),
-            "server_entries": len(entries),
+            "server_entries": server_entries,
+            "pages_scanned": pages,
             "truncated": truncated,
             "match": "nom de fichier, sous-chaîne contiguë, sans indexation du contenu",
             "results": results,
         }
-        next_cursor = data.get("cursor")
-        if truncated and next_cursor:
+        if truncated and next_cursor and not stalled:
             out["cursor"] = next_cursor
-        if prefix != "/":
+        if filtered:
             out["path_filter"] = prefix
+            conclusive = not truncated
+            out["conclusive"] = conclusive
+            if not conclusive:
+                out["warning"] = (
+                    f"filtre {prefix} appliqué à {server_entries} entrées serveur sur "
+                    f"{pages} page(s) seulement : un résultat absent ici peut exister plus "
+                    "loin. "
+                    + ("Rappeler l'outil avec `cursor`." if "cursor" in out else
+                       "Le curseur serveur n'avance plus : lister le dossier avec "
+                       "nextcloud_list_files.")
+                )
         return _compact(out)
     except Exception as exc:
         return _compact({"error": _format_error(exc)})
