@@ -11,8 +11,23 @@ Limite constatée le 11/11/2026 en créant le wiki Hermine (collectif `Hermine-2
 le navigateur). Lot `_lots_wt/2026-11-11-nextcloud-collectifs`, branche
 `lot/2026-11-11-nextcloud-collectifs`, base `main` `47bb9e7`, commit `5851916`. Fusionnée
 en avance rapide sur `main` le 12/11/2026 avec l'accord de Benjamin (suite complète
-relancée sur `main` : 2 152 réussis, 4 ignorés). **Non construite, non installée, non
-poussée.** Suivi : carte Kanboard 262 n° 8080.
+relancée sur `main` : 2 152 réussis, 4 ignorés). **Non poussée.** Suivi : carte Kanboard
+262 n° 8080.
+
+Installée à chaud le 12/11/2026 : **pas encore chargée** par le client, à redémarrer. Lot
+`_lots_wt/2026-11-11-nextcloud-collectifs/dist/` : `construire-1.6.0.py` (repack de la 1.5.2
+installée ; seuls `src/server.py` de `main` et le manifeste changent, 960 entrées ; le
+manifeste installé garde son nom, ses descriptions et ses réglages, gagne la version,
+« collectifs » dans la description et les trois outils avant `nextcloud_search`),
+`nextcloud-inno3-1.6.0.mcpb` sha256
+`577d5168de8e843b415c171644e42760360e8537e1166f8ece02f0e9d6a5b1a6`, serveur sha256
+`e3eb3b6d03a434d1568b067e4e597d8b17b8bcca21a21b453a3ca4a6d9172900`, identique à `main`
+`fe61f8c` et à l'installé. Sauvegarde `.backup-nextcloud-inno3-2026-11-12-v1.5.2` dans
+`~/Sauvegarde/Archives/claude-extensions-anciennes-versions/`. Retour :
+`bascule-nextcloud-1.6.0.sh retour`, puis redémarrage. Contrôles : `check_mcp_stdio.py` sous
+`/usr/bin/python3` sur le candidat, 17 outils dont les trois nouveaux ; bascule répétée sur
+copie (installer, second `installer` refusé, `retour` identique à l'original) ; fichiers de
+réglages inchangés par date et taille, contenu non lu.
 
 - Trois outils : `nextcloud_list_collectives`, `nextcloud_create_collective`,
   `nextcloud_get_collective_page_url`. Détail dans `nextcloud_mcp/CHANGELOG.md` et la
@@ -29,8 +44,7 @@ poussée.** Suivi : carte Kanboard 262 n° 8080.
   36 sur 36 après. Suite complète 2 152 réussis, 4 ignorés, ruff propre,
   interpréteur `_lots_wt/_venv-mcp`. `scripts/check_mcp_stdio.py` : 17 outils, les trois
   nouveaux présents.
-- Suite : construction du `.mcpb`, installation,
-  redémarrage du client, recette réelle (lister → `Hermine-25` et ses membres ;
+- Suite : redémarrage du client, recette réelle (lister → `Hermine-25` et ses membres ;
   adresse d'une page Hermine ; création d'un collectif de test puis suppression par
   l'interface).
 
