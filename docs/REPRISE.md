@@ -9,8 +9,10 @@ retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 
 Limite constatée le 11/11/2026 en créant le wiki Hermine (collectif `Hermine-25`, créé par
 le navigateur). Lot `_lots_wt/2026-11-11-nextcloud-collectifs`, branche
-`lot/2026-11-11-nextcloud-collectifs`, base `main` `47bb9e7`. **Non fusionnée, non
-construite, non installée, non poussée.**
+`lot/2026-11-11-nextcloud-collectifs`, base `main` `47bb9e7`, commit `5851916`. Fusionnée
+en avance rapide sur `main` le 12/11/2026 avec l'accord de Benjamin (suite complète
+relancée sur `main` : 2 152 réussis, 4 ignorés). **Non construite, non installée, non
+poussée.** Suivi : carte Kanboard 262 n° 8080.
 
 - Trois outils : `nextcloud_list_collectives`, `nextcloud_create_collective`,
   `nextcloud_get_collective_page_url`. Détail dans `nextcloud_mcp/CHANGELOG.md` et la
@@ -27,7 +29,7 @@ construite, non installée, non poussée.**
   36 sur 36 après. Suite complète 2 152 réussis, 4 ignorés, ruff propre,
   interpréteur `_lots_wt/_venv-mcp`. `scripts/check_mcp_stdio.py` : 17 outils, les trois
   nouveaux présents.
-- Suite : relire le diff, fusion sur accord, construction du `.mcpb`, installation,
+- Suite : construction du `.mcpb`, installation,
   redémarrage du client, recette réelle (lister → `Hermine-25` et ses membres ;
   adresse d'une page Hermine ; création d'un collectif de test puis suppression par
   l'interface).
