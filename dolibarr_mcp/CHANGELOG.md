@@ -31,6 +31,13 @@ Tests : `tests/test_dolibarr_time_summary_provider.py`, 26 cas, tous en erreur s
 1.8.18 faute de crochet. `tests/test_dolibarr_tasks_assigned_to.py` vérifie désormais
 une version minimale.
 
+Corrigé avant publication, le 30/11/2026 : dans la description de l'outil, les phrases sur
+`truncated` et `next_cursor` suivaient le paragraphe des totaux entre projets et
+semblaient s'y appliquer, alors que `cursor` y est refusé. Elles reviennent au
+paragraphe des totaux d'une tâche ou d'un projet, et le mode entre projets précise que
+`truncated` y est toujours faux. Relevé dans la description chargée par le client
+pendant la recette réelle. Test ajouté, en erreur avant la correction.
+
 ## Non publié : 1.8.18
 
 Branche `lot/2026-11-07-dolibarr-assigned-to`, partie de `main` en 1.8.17.
