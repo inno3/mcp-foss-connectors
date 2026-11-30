@@ -493,7 +493,7 @@ commit `538cba5`.
 4. **Benjamin** : décider du push de `main`, en avance sur `origin/main`.
 5. Prochaine version Dolibarr : 1.8.17, la 1.8.16 étant prise.
 
-# Reprise du 06/11/2026 : WordPress 1.6.1 et HedgeDoc 1.2.1 fusionnées et installées, recette après redémarrage
+# Reprise du 06/11/2026 : WordPress 1.6.1 et HedgeDoc 1.2.1, gabarits non résolus, recettées en réel le 30/11
 
 Cette section prime sur les suivantes pour les réglages de WordPress et HedgeDoc. Worktree
 `/home/bjean/RepoGit/_lots_wt/2026-11-06-gabarits-wp-hedgedoc/mcp-foss-connectors`, branche
@@ -501,12 +501,34 @@ Cette section prime sur les suivantes pour les réglages de WordPress et HedgeDo
 KB 262 #8074, liée à la #8072 (Nextcloud) dont la recette a trouvé le défaut. Fusion et
 installation demandées par Benjamin le 06/11/2026.
 
-**Fusionné dans `main` (`1d5ed66`) et installé le 06/11/2026 à 21:25, non poussé.** Les processus
-en cours datent du redémarrage de 21:15 et exécutent encore 1.6.0 et 1.2.0 : la nouvelle version ne
-se charge qu'au prochain redémarrage du client. Sauvegardes `.backup-wordpress-inno3-2026-11-06-v1.6.0`
-et `.backup-hedgedoc-inno3-2026-11-06-v1.2.0` dans `~/Sauvegarde/Archives/claude-extensions-anciennes-versions/`.
-Retour : `bascule.sh wordpress retour` ou `bascule.sh hedgedoc retour` dans
-`_lots_wt/2026-11-06-gabarits-wp-hedgedoc/dist/`, puis redémarrage.
+**Fusionné dans `main` (`1d5ed66`), installé le 06/11/2026 à 21:25, poussé sur `origin` le 07/11
+avec `562ffdb`, recetté en réel le 30/11/2026 : conforme.** WordPress est depuis passé en 1.6.2
+(manifeste seul, section du 09/11) ; son `src/server.py` installé reste celui de la 1.6.1. Sauvegardes
+`.backup-wordpress-inno3-2026-11-06-v1.6.0` et `.backup-hedgedoc-inno3-2026-11-06-v1.2.0` dans
+`~/Sauvegarde/Archives/claude-extensions-anciennes-versions/`. Le retour par `bascule.sh` du lot ne
+vaut plus pour WordPress, l'installé n'étant plus en 1.6.1 : revenir d'abord par
+`bascule-wordpress-1.6.2.sh retour` (lot du 09/11).
+
+## Recette réelle du 30/11/2026 vers 13:53, lecture seule
+
+Processus lancés par le client le 28/11/2026 à 16:39, après ce démarrage aucun fichier installé
+n'a changé : `src/server.py` des deux extensions daté du 06/11 21:25, empreintes `0a0749de...`
+(WordPress) et `5a575ab9...` (HedgeDoc), identiques au bundle et à `main` ; manifeste WordPress
+daté du 09/11 (1.6.2). Variables lues par nom et par état seulement, jamais par valeur.
+
+- Environnement des quatre processus python et de leurs lanceurs : aucun `${user_config`.
+  `WP_PROD_SUBSITES` et `WP_TEST_SUBSITES` présents et vides ; `HEDGEDOC_API_TOKEN` absent, le
+  manifeste installé ne le transmettant pas.
+- Journal `mcp-server-WordPress.log` (les fichiers `mcp-server-local.mcpb.inno.*` ne sont plus écrits
+  depuis le 01/11) : dernier « WP subsites JSON invalide » le 06/11 à 21:15:16, soit 16 ce jour-là
+  avant l'installation ; aucun sur les 20 démarrages du serveur entre le 09/11 et le 28/11. Aucun
+  « gabarit non résolu » dans les deux journaux.
+- `wordpress_check_connection(server="prod")` : `status=OK`, authentifié. `hedgedoc_me` :
+  `logged_in=true`, par `POST /login` (302) puis cookie de session, `GET /me` en 200.
+- Seul avertissement restant au démarrage de WordPress : « Vérification TLS DÉSACTIVÉE pour le
+  serveur 'test' ». Il vient de la valeur `false` enregistrée dans les réglages de l'extension, que
+  le défaut `true` de la 1.6.2 ne remplace pas (section du 09/11). Aucun serveur de test n'est
+  renseigné : aucun appel n'est fait sans vérification.
 
 ## Fusion et installation du 06/11/2026
 
@@ -594,19 +616,14 @@ Retour : `bascule.sh wordpress retour` ou `bascule.sh hedgedoc retour` dans
 
 ## Limites et non vérifié
 
-- Installé mais pas encore chargé : le comportement réel ne sera vérifié qu'après redémarrage du
-  client. Le banc rejoue l'environnement à partir du manifeste, il ne lit pas celui du processus.
-- Hors périmètre, relevé : le manifeste WordPress met `wp_test_verify_ssl` à `"false"` par défaut,
-  ce qui désactive la vérification TLS du serveur de test, alors que le code et la description
-  visent l'inverse. À arbitrer par Benjamin, non modifié.
+- Le filtre des gabarits n'a pas pu agir en réel : depuis les défauts du manifeste, le client ne
+  transmet plus aucun gabarit. Il reste couvert par les tests et le banc.
+- Le défaut `"false"` de `wp_test_verify_ssl`, relevé ici, a été corrigé en WordPress 1.6.2 le 09/11.
 
 ## Prochaines actions
 
-1. Redémarrer le client pour charger WordPress 1.6.1 et HedgeDoc 1.2.1.
-2. Recette : environnement des deux processus sans `${user_config`, journal WordPress sans
-   « JSON invalide », `wordpress_check_connection` et `hedgedoc_me` en lecture seule.
-3. Benjamin : trancher le défaut `"false"` de `wp_test_verify_ssl`.
-4. Pousser `main` sur `origin` seulement sur demande de Benjamin.
+Lot clos. Reste, hors de ce lot : Benjamin passe `wp_test_verify_ssl` à `true` dans les réglages de
+l'extension WordPress (section du 09/11), ce qui fera disparaître le dernier avertissement.
 
 # Recette du lot du 01/11 sur réseau fixe, 06/11/2026 à 17:15, lecture seule : conforme
 
@@ -1021,7 +1038,7 @@ d'application, volontairement non lu.
    `~/Downloads` reste autorisé.
 2. Benjamin : faire examiner ou remplacer la copie défaillante, deux copies saines existent.
 3. WordPress 1.6.1 et HedgeDoc 1.2.1 : correctif des réglages en gabarit fusionné dans `main` et installé
-   le 06/11/2026, à charger au redémarrage ; voir la section dédiée plus haut, KB 262 #8074.
+   le 06/11/2026, recetté en réel le 30/11 ; voir la section dédiée plus haut, KB 262 #8074.
 
 # Reprise du 03/11/2026 : Dolibarr 1.8.13 fusionnée, installée et recettée en réel le 06/11/2026
 
