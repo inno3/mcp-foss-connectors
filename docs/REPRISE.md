@@ -5,13 +5,25 @@ Les chemins dont la cible existe ont été corrigés dans ce document. Ceux qui 
 `/home/jean/...` désignent des emplacements de l'ancien poste qui n'existent plus (worktrees
 retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 
+# Publication du 30/11/2026 : `main` poussé sur `origin` et `sauvegarde`
+
+`main` poussé le 30/11/2026, accord de Benjamin : `029593f..5a436e6`, 19 commits (WordPress
+1.6.2, Nextcloud 1.5.2 et 1.6.0, Dolibarr 1.8.19 avec sa description corrigée, recettes et
+reprises). Seule `main` est envoyée, par son empreinte et non par le nom de branche ; aucun
+motif de secret dans les lignes ajoutées. Crochet `pre-push` passé sur `5a436e6` pour chacun
+des deux dépôts distants : 2 153 réussis, 4 ignorés, ruff propre. `origin` et `sauvegarde`
+sont ensuite mis à jour sur le commit qui porte cette mention. Aucune exécution Forgejo
+Actions sur ce dépôt (liste vide le 30/11) : le crochet est le seul contrôle. L'extension
+`inno3-mcp-extensions` est poussée le même jour (`378f8e3..829ff92`), après correction de
+données de test périmées (voir sa reprise).
+
 # Reprise du 11/11/2026 : Nextcloud 1.6.0, outils Collectifs
 
 Limite constatée le 11/11/2026 en créant le wiki Hermine (collectif `Hermine-25`, créé par
 le navigateur). Lot `_lots_wt/2026-11-11-nextcloud-collectifs`, branche
 `lot/2026-11-11-nextcloud-collectifs`, base `main` `47bb9e7`, commit `5851916`. Fusionnée
 en avance rapide sur `main` le 12/11/2026 avec l'accord de Benjamin (suite complète
-relancée sur `main` : 2 152 réussis, 4 ignorés). **Non poussée.** Suivi : carte Kanboard
+relancée sur `main` : 2 152 réussis, 4 ignorés). Poussée le 30/11/2026. Suivi : carte Kanboard
 262 n° 8080.
 
 Installée à chaud le 12/11/2026 : **pas encore chargée** par le client, à redémarrer. Lot
@@ -52,7 +64,7 @@ réglages inchangés par date et taille, contenu non lu.
 
 Défauts constatés le 10/11/2026 en classant une attestation reçue par mail. Branche
 `fix/nextcloud-upload-root-search-path` (`1968835`), base `main` `001c559`, fusionnée en
-`--no-ff` le 11/11/2026 avec l'accord de Benjamin : `main` `fb42de5`. **Non poussée.**
+`--no-ff` le 11/11/2026 avec l'accord de Benjamin : `main` `fb42de5`. Poussée le 30/11/2026.
 
 Installée à chaud le 11/11/2026 à 15:56 : **pas encore chargée** par le client, à
 redémarrer. Lot `_lots_wt/2026-11-11-nextcloud-envoi-recherche/dist/` :
@@ -107,7 +119,7 @@ chargée au prochain redémarrage, sans effet sur les résultats. Sauvegardes da
 `bascule-dolibarr-1.8.19.sh retour` dans `_lots_wt/2026-11-09-dolibarr-ventilation-projets/dist/`,
 puis redémarrage) et `.backup-dolibarr-erp-inno3-v2-2026-11-30-v1.8.19-avant-description`
 (`server.py` d'avant la correction). Worktrees et branches des lots retirés le 30/11, `dist/`
-gardé. **Non poussé.**
+gardé. Poussé le 30/11/2026 (publication en tête).
 
 ## Ce qui change
 
@@ -194,15 +206,15 @@ propre ; démarrage et banc rejoués sur l'installé (`dist/banc-1.8.19-installe
 
 1. Faits : fusion et installation le 10/11, recette réelle, correction de la description et
    retrait des worktrees le 30/11.
-2. Push, sur accord : `main` d'ici est en avance sur `origin` (WordPress 1.6.2, Nextcloud 1.5.2
-   et 1.6.0, Dolibarr 1.8.19, notes de reprise), celui de l'extension aussi (0.9.3). Publier
-   ensuite les sections « Non publié » des CHANGELOG.
+2. Fait le 30/11/2026, accord de Benjamin : push de `main` ici et dans l'extension
+   (publication en tête). Les en-têtes « Non publié » des CHANGELOG restent tels quels,
+   comme ceux des versions déjà poussées le 07/11 et le 09/11.
 
 # Reprise du 09/11/2026 : WordPress 1.6.2, `wp_test_verify_ssl` vérifie par défaut
 
 Décision de Benjamin le 09/11/2026 : corriger le défaut. Lot
 `_lots_wt/2026-11-09-wordpress-verify-ssl`, correctif `4841e4d`, fusion `2e17835` dans `main`,
-non poussé.
+poussé le 30/11/2026.
 
 - Manifeste : `wp_test_verify_ssl` passe de `"false"` à `"true"` par défaut, description
   reformulée (`false` seulement pour un certificat auto-signé ou invalide). Version 1.6.2.
@@ -311,8 +323,8 @@ environnement (compté sans afficher les valeurs).
 ## Restent ouverts
 
 1. Tranché le 09/11/2026 : WordPress 1.6.2, défaut `"true"` (section du 09/11 en tête). `compact` est tranché.
-2. Fournisseur de la route d'agrégat (#8070) : 1.8.19 avec l'extension 0.9.3, installé et
-   recetté en réel le 30/11 ; reste le push (voir la reprise du 09/11).
+2. Fournisseur de la route d'agrégat (#8070) : 1.8.19 avec l'extension 0.9.3, installé,
+   recetté en réel et poussé le 30/11 (voir la reprise du 09/11).
 3. Fait le 09/11/2026, accord de Benjamin : `2335650` poussé par son empreinte sur `origin` et
    `sauvegarde` (`2229a3f..2335650`, crochet `pre-push` vert : 2 076 réussis, 4 ignorés, ruff propre).
    Les dix worktrees `lot/` et `integration/` fusionnés sont retirés sans forcer (aucun fichier
