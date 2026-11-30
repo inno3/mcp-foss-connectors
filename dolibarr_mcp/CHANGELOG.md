@@ -1,5 +1,29 @@
 # Historique Dolibarr
 
+## Non publié : 1.8.21
+
+Branche `lot/2026-11-30-dolibarr-agenda-pages`, partie de `main` en 1.8.19 puis
+rebasée le 02/12/2026 sur `main` après la publication de la 1.8.20.
+
+`dolibarr_list_actions_open`, balayage par pages progressives :
+
+- Constaté en réel le 30/11/2026 : `/agendaevents` relisait chaque événement en 0,4 à
+  1,5 s. Avec `include_system=true`, 13 événements prenaient 5,7 à 21 s, et toute
+  fenêtre de plus d'une quinzaine d'événements atteignait le budget avant la fin de
+  la première page de 100 : la réponse était honnête (`scan_truncated`, `total=null`)
+  mais vide.
+- Le balayage commence désormais par des pages de 5 événements, doublées jusqu'à 80
+  (5, 5, 10, 20, 40, puis 80). Chaque taille ne s'applique qu'à un décalage qui en
+  est multiple, la route calculant le sien par `page × limit` : aucune ligne n'est
+  sautée ni relue. Un budget atteint rend les lignes des pages achevées.
+- `_scan_list` gagne `first_page_size`, facultatif. Sans lui, les autres routes
+  gardent leurs pages de 100. Le plafond reste de 100 appels : pour l'agenda, il
+  couvre 7 680 événements au lieu de 10 000, au-delà de ce qu'un budget de 25 s lit.
+- Tests : `test_budget_stops_between_pages_without_a_later_request` attend 10 lignes
+  lues (deux pages de 5) au lieu de 100, et
+  `test_scan_limit_exposes_partial_exclusion_count` lit trois pages (5, 5, 10) au
+  lieu d'une page de 100. Aucun test supprimé.
+
 ## Non publié : 1.8.20
 
 Branche `lot/2026-11-30-correctifs-lecture`, partie de `main` en 1.8.19 (`ffd7541`).

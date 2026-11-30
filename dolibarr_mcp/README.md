@@ -694,7 +694,8 @@ Une erreur HTTP ou une réponse de forme inattendue ne devient jamais une
 liste vide réussie.
 
 Les routes paginées sont lues par lots de 100, avec un plafond de 100 appels
-(`EXPORT_SCAN_PAGE`, `EXPORT_SCAN_MAX_PAGES`). Les IDs sont dédoublonnés avant
+(`EXPORT_SCAN_PAGE`, `EXPORT_SCAN_MAX_PAGES`). `dolibarr_list_actions_open` commence
+par des lots de 5, doublés jusqu'à 80 (`ACTIONS_SCAN_FIRST_PAGE`). Les IDs sont dédoublonnés avant
 la coupe et avant les filtres locaux. Le tri serveur ajoute `rowid` pour les
 égalités de dates ou de noms. Un serveur répétant une page est signalé.
 Les routes de collections complètes sont paginées localement.
@@ -1080,3 +1081,8 @@ filtrés localement, pour respecter les co-assignés.
 comprises. À l'échéance, la page en cours est annulée et aucune autre n'est
 demandée ; la réponse porte `scan_truncated=true`, `total=null` et une
 `scan_note`. Pour une lecture fréquente, fixer une période utile.
+
+Depuis la 1.8.21, le balayage commence par des pages de 5 événements, doublées
+jusqu'à 80 : le 30/11/2026, la route relisait chaque événement en 0,4 à 1,5 s et
+une page de 100 n'aboutissait pas dans le budget, ce qui rendait une réponse vide.
+Un budget atteint rend désormais les lignes des pages achevées.

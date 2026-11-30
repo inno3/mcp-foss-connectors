@@ -34,7 +34,7 @@ from pydantic import Field
 logging.basicConfig(level=logging.WARNING, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("dolibarr-mcp")
 
-__version__ = "1.8.20"
+__version__ = "1.8.21"
 
 mcp = FastMCP("dolibarr", log_level="WARNING")
 mcp._mcp_server.version = __version__
@@ -484,6 +484,10 @@ EXPORT_SCAN_MAX_PAGES = 100
 # Clé de départage des routes dont la table ne suit pas la convention rowid.
 # llx_actioncomm se clé par id : y trier sur t.rowid rend un HTTP 503.
 EXPORT_SCAN_PRIMARY_KEYS = {"agendaevents": "id"}
+# /agendaevents relit chaque ligne côté serveur : le 30/11/2026, de 0,4 à 1,5 s
+# par événement. Une page de 100 n'aboutissait pas dans le budget et la réponse
+# restait vide. Les actions ouvertes commencent donc par de petites pages.
+ACTIONS_SCAN_FIRST_PAGE = 5
 
 
 class ExportRows(list):
@@ -512,18 +516,25 @@ def _unique_rows(rows: list, identity: str = "") -> list:
 
 
 async def _scan_list(endpoint: str, params: dict | None = None, *, fetch=None,
-                     deadline: float | None = None) -> ExportRows:
+                     deadline: float | None = None,
+                     first_page_size: int | None = None) -> ExportRows:
     """Lit des pages stables jusqu'à la fin, sans certifier un parcours interrompu.
 
     Les routes sans pagination ne doivent pas passer par ce helper.
     Une API qui ignore page est détectée au premier lot sans nouvel ID.
     deadline, sur l'horloge time.monotonic, annule la page en cours à
     l'échéance et n'en demande plus aucune : le résultat est rendu incomplet.
+    first_page_size fait commencer par des pages plus petites, doublées dès
+    que le décalage lu en est un multiple (la route décale de page × limit),
+    sans dépasser EXPORT_SCAN_PAGE : sur une route lente, un budget atteint
+    rend déjà les premières lignes. Le plafond reste compté en appels.
     """
     fetch = fetch or _api_get_list
     base = dict(params or {})
     base.pop("page", None)
-    base["limit"] = EXPORT_SCAN_PAGE
+    base.pop("limit", None)
+    size = max(1, min(first_page_size or EXPORT_SCAN_PAGE, EXPORT_SCAN_PAGE))
+    offset = 0
     key = EXPORT_SCAN_PRIMARY_KEYS.get(endpoint.split("/")[0], "rowid")
     field = base.get("sortfield", f"t.{key}")
     if key not in [part.rsplit(".", 1)[-1] for part in field.split(",")]:
@@ -531,15 +542,16 @@ async def _scan_list(endpoint: str, params: dict | None = None, *, fetch=None,
     base["sortfield"] = field
     result = ExportRows()
     fingerprints = set()
-    for page in range(EXPORT_SCAN_MAX_PAGES):
+    for _ in range(EXPORT_SCAN_MAX_PAGES):
+        request = dict(base, limit=size, page=offset // size)
         if deadline is None:
-            chunk = await fetch(endpoint, dict(base, page=page))
+            chunk = await fetch(endpoint, request)
         else:
             try:
                 if time.monotonic() >= deadline:
                     raise asyncio.TimeoutError
                 chunk = await asyncio.wait_for(
-                    fetch(endpoint, dict(base, page=page)), max(0, deadline - time.monotonic()),
+                    fetch(endpoint, request), max(0, deadline - time.monotonic()),
                 )
             except asyncio.TimeoutError:
                 if time.monotonic() < deadline:
@@ -561,8 +573,11 @@ async def _scan_list(endpoint: str, params: dict | None = None, *, fetch=None,
             result.scan_note = "Aucun nouvel identifiant. Restreindre les filtres."
             return result
         result[:] = merged
-        if len(chunk) < EXPORT_SCAN_PAGE:
+        if len(chunk) < size:
             return result
+        offset += size
+        if size * 2 <= EXPORT_SCAN_PAGE and offset % (size * 2) == 0:
+            size *= 2
     result.complete = False
     result.scan_note = "Plafond de balayage atteint. Restreindre les filtres."
     return result
@@ -5218,7 +5233,9 @@ async def dolibarr_list_actions_open(
     - time_budget : secondes allouées au balayage, reprises comprises (20 par
       défaut, 25 au plus). À l'échéance, la page en cours est annulée, aucune
       autre n'est demandée, et la réponse porte scan_truncated=true, total=null
-      et scan_note. time_budget et elapsed_seconds sont rendus.
+      et scan_note. time_budget et elapsed_seconds sont rendus. La route relit
+      chaque événement : le balayage commence par des pages de 5, doublées
+      jusqu'à 80, pour qu'un budget atteint rende déjà les premières lignes.
 
     excluded_system compte les événements écartés dans le périmètre des filtres,
     après assignation et avant pagination (0 avec include_system=true).
@@ -5273,7 +5290,8 @@ async def dolibarr_list_actions_open(
             sql_parts.append(f"(t.datep:<=:'{date_to} 23:59:59')")
         params["sqlfilters"] = " AND ".join(sql_parts)
 
-        actions = await _scan_list("agendaevents", params, deadline=started + budget)
+        actions = await _scan_list("agendaevents", params, deadline=started + budget,
+                                   first_page_size=ACTIONS_SCAN_FIRST_PAGE)
 
         if not isinstance(actions, list):
             return _dumps(_export_payload({"count": 0, "actions": [], "excluded_system": 0, "excluded_system_exact": False}, "actions", limit, cursor, scan=actions))

@@ -96,7 +96,8 @@ async def test_budget_stops_between_pages_without_a_later_request(monkeypatch):
     assert len(calls) == sent
     assert result["scan_truncated"] is True
     assert result["total"] is None and result["total_exact"] is False
-    assert result["total_lower_bound"] >= 100
+    # 1.8.21 : deux pages de 5 achevées, la page de 10 annulée.
+    assert result["total_lower_bound"] == 10
     assert result["count"] == 5
     assert "budget" in result["scan_note"].lower()
     assert result["time_budget"] == 0.12
@@ -158,3 +159,91 @@ async def test_other_scans_keep_no_budget(monkeypatch):
 
     assert scanned.complete is True
     assert len(scanned) == 250
+    assert [(c["limit"], c["page"]) for c in calls] == [(100, 0), (100, 1), (100, 2)]
+
+
+# 1.8.21. Constaté en réel le 30/11/2026 : la route relisait chaque événement en
+# 0,4 à 1,5 s ; une page de 100 n'aboutissait pas dans le budget, réponse vide.
+
+
+async def test_progressive_pages_keep_offsets_aligned(monkeypatch):
+    calls = []
+    rows = [_action(i) for i in range(1, 201)]
+    monkeypatch.setattr(server, "api_get", _pages(rows, calls))
+
+    result = json.loads(await server.dolibarr_list_actions_open(limit=100))
+
+    assert [(c["limit"], c["page"]) for c in calls] == [
+        (5, 0), (5, 1), (10, 1), (20, 1), (40, 1), (80, 1), (80, 2),
+    ]
+    assert result["total"] == 200 and result["scan_truncated"] is False
+    second = json.loads(await server.dolibarr_list_actions_open(
+        limit=100, cursor=result["next_cursor"]))
+    ids = [row["id"] for row in result["actions"] + second["actions"]]
+    assert ids == [str(i) for i in range(1, 201)]
+
+
+def _per_row(rows, calls, seconds_per_row):
+    async def get(endpoint, params=None):
+        params = params or {}
+        calls.append(dict(params))
+        await asyncio.sleep(seconds_per_row * params["limit"])
+        start = params["page"] * params["limit"]
+        return rows[start:start + params["limit"]]
+
+    return get
+
+
+async def test_slow_route_returns_the_rows_read_before_the_budget(monkeypatch):
+    calls = []
+    rows = [_action(i, percentage="-1", type="systemauto") for i in range(1, 501)]
+    monkeypatch.setattr(server, "api_get", _per_row(rows, calls, 0.004))
+
+    result = json.loads(await server.dolibarr_list_actions_open(
+        include_system=True, limit=100, time_budget=0.25))
+
+    # 5 + 5 + 10 + 20 lignes en 0,16 s ; la page de 40 finirait à 0,32 s.
+    assert [c["limit"] for c in calls] == [5, 5, 10, 20, 40]
+    assert result["count"] == result["total_lower_bound"] == 40
+    assert [row["id"] for row in result["actions"]] == [str(i) for i in range(1, 41)]
+    assert result["scan_truncated"] is True and result["total"] is None
+    assert "budget" in result["scan_note"].lower()
+
+
+async def test_pages_of_100_on_the_same_slow_route_return_nothing():
+    calls = []
+    rows = [{"id": i} for i in range(1, 501)]
+    fetch = _per_row(rows, calls, 0.004)
+
+    scanned = await server._scan_list(
+        "agendaevents", {}, fetch=fetch, deadline=time.monotonic() + 0.25)
+
+    assert scanned == [] and scanned.complete is False
+    assert [c["limit"] for c in calls] == [100]
+
+
+async def test_route_ignoring_page_is_reported_with_small_pages(monkeypatch):
+    rows = [_action(i) for i in range(1, 51)]
+
+    async def first_only(endpoint, params=None):
+        return rows[:params["limit"]]
+
+    monkeypatch.setattr(server, "api_get", first_only)
+
+    result = json.loads(await server.dolibarr_list_actions_open(limit=100))
+
+    assert result["total"] is None and result["scan_truncated"] is True
+    assert result["total_lower_bound"] == 5
+    assert "répétée" in result["scan_note"]
+
+
+@pytest.mark.parametrize("first", [None, 0, 100, 500])
+async def test_first_page_size_never_exceeds_the_export_page(first):
+    calls = []
+    rows = [{"id": i} for i in range(1, 151)]
+
+    scanned = await server._scan_list(
+        "agendaevents", {}, fetch=_pages(rows, calls), first_page_size=first)
+
+    assert len(scanned) == 150 and scanned.complete is True
+    assert [(c["limit"], c["page"]) for c in calls] == [(100, 0), (100, 1)]

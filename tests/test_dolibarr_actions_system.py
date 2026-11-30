@@ -160,17 +160,18 @@ async def test_empty_result_has_exact_totals(monkeypatch, rows, excluded):
 
 
 async def test_scan_limit_exposes_partial_exclusion_count(monkeypatch):
-    monkeypatch.setattr(server, "EXPORT_SCAN_MAX_PAGES", 1)
-    rows = [_action(i, type="systemauto") for i in range(1, 91)]
-    rows += [_action(i) for i in range(91, 111)]
+    # 1.8.21 : trois appels lisent des pages de 5, 5 et 10, soit 20 lignes.
+    monkeypatch.setattr(server, "EXPORT_SCAN_MAX_PAGES", 3)
+    rows = [_action(i, type="systemauto") for i in range(1, 16)]
+    rows += [_action(i) for i in range(16, 36)]
     monkeypatch.setattr(server, "api_get", _pages(rows))
 
     result = json.loads(await server.dolibarr_list_actions_open(limit=100))
 
     assert result["total"] is None
     assert result["total_exact"] is False
-    assert result["total_lower_bound"] == result["count"] == 10
-    assert result["excluded_system"] == 90
+    assert result["total_lower_bound"] == result["count"] == 5
+    assert result["excluded_system"] == 15
     assert result["excluded_system_exact"] is False
     assert result["scan_truncated"] is True
     assert result["truncated"] is True
