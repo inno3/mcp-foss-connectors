@@ -17,6 +17,40 @@ Actions sur ce dépôt (liste vide le 30/11) : le crochet est le seul contrôle.
 `inno3-mcp-extensions` est poussée le même jour (`378f8e3..829ff92`), après correction de
 données de test périmées (voir sa reprise).
 
+# Vérification du 30/11/2026 après publication : CI GitHub, miroir GitLab, agenda lent
+
+Complète la publication ci-dessus, sur une copie détachée de `5a436e6`.
+
+- CI GitHub du miroir `inno3/mcp-foss-connectors` (`.github/workflows/ci.yml`, Python 3.11
+  et 3.12) : succès sur `5a436e6`. Forgejo n'en exécute aucune, mais le miroir GitHub la
+  lance à chaque synchronisation : le crochet `pre-push` n'est pas le seul contrôle.
+- `scripts/check_mcp_stdio.py --module` sur les huit serveurs : nombre d'outils égal au
+  manifeste pour chacun (Dolibarr 1.8.19 : 78 sans extensions). Les contrôles de version et
+  de stderr vide ne valent que pour Dolibarr : les autres serveurs déclarent la version de
+  la bibliothèque `mcp` et journalisent en INFO.
+- Réel, par le connecteur installé (1.8.19) : actions ouvertes sans filtre et
+  `assigned_to=5` conformes, lectures MeetingNotes conformes.
+
+## Miroir GitLab bloqué depuis le 17/10
+
+Le miroir sortant Forgejo vers `gitlab.com/inno3/contrib-os/mcp-foss-connectors` échoue :
+GitLab refuse la poussée forcée sur `main`, branche protégée (refus aussi pour des branches
+`archive/`). `main` y est resté à `54d891a` (17/10/2026), qui n'est pas un ancêtre du `main`
+actuel : l'historique a été réécrit par les purges. Le miroir GitHub est à jour. À trancher
+par Benjamin côté GitLab : autoriser une fois la poussée forcée sur `main` (ou la déprotéger
+le temps d'une synchronisation), puis relancer le miroir.
+
+## Route agenda lente le 30/11
+
+`include_system=true` lit les événements à `percent=-1`, que `/agendaevents` relit un par un
+côté serveur. Le 06/11 : 87 événements en 0,25 s. Le 30/11 : 13 événements en 21 s, puis en
+5,7 s ; la requête par défaut, vide, en 1,9 à 2,2 s (0,16 s le 06/11, 0,5 s plus tôt le
+30/11). Lenteur variable de l'instance, pas du connecteur. Conséquence : une fenêtre de plus
+d'une quinzaine d'événements atteint le budget avant la fin de la première page de 100
+(`EXPORT_SCAN_PAGE`) ; la réponse est honnête (`scan_truncated`, `total=null`) mais vide. Le
+test réel `test_actions_open_stay_sorted_by_planned_date_across_pages` échouerait dans cet
+état. Piste à décider : des pages plus petites sous budget, pour rendre un partiel non vide.
+
 # Reprise du 11/11/2026 : Nextcloud 1.6.0, outils Collectifs
 
 Limite constatée le 11/11/2026 en créant le wiki Hermine (collectif `Hermine-25`, créé par
