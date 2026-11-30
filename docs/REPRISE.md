@@ -90,7 +90,7 @@ inchangés par date et taille, contenu non lu.
   `~/Downloads` résolu) et la recherche `attestation` sur `/01_Administration_Generale`
   (`pages_scanned` et `conclusive` attendus) ; pousser `main` sur demande.
 
-# Reprise du 09/11/2026 : Dolibarr 1.8.19, totaux de temps entre projets, fusionnée et installée le 10/11
+# Reprise du 09/11/2026 : Dolibarr 1.8.19, totaux de temps entre projets, recettée en réel le 30/11
 
 Demandé par Benjamin le 09/11/2026, suite de KB 262 #8070 (route `inno3dashboard` 6.82.0 en
 production depuis le 06/11). Lot `_lots_wt/2026-11-09-dolibarr-ventilation-projets`, branche
@@ -98,12 +98,16 @@ production depuis le 06/11). Lot `_lots_wt/2026-11-09-dolibarr-ventilation-proje
 `inno3-mcp-extensions` (0.9.3, base `main` `378f8e3`).
 
 Fusionnée le 10/11/2026 avec l'accord de Benjamin : `main` `b885671` ici, `a9bbfc7` dans
-l'extension. Installée le 10/11/2026 à 21:45, à chaud : **pas encore chargée** par le client
-(processus Dolibarr lancés le 09/11 à 10:17 et 22:11, encore en 1.8.18). Sauvegarde
-`.backup-dolibarr-erp-inno3-v2-2026-11-10-v1.8.18` dans
-`~/Sauvegarde/Archives/claude-extensions-anciennes-versions/`. Retour :
+l'extension. Installée le 10/11/2026 à 21:45, chargée au redémarrage du client du 28/11 à
+16:39, recettée en réel en lecture seule le 30/11/2026. Description de l'outil corrigée le
+même jour avant publication (`c48b833`, version inchangée), installée à 13:54 : elle sera
+chargée au prochain redémarrage, sans effet sur les résultats. Sauvegardes dans
+`~/Sauvegarde/Archives/claude-extensions-anciennes-versions/` :
+`.backup-dolibarr-erp-inno3-v2-2026-11-10-v1.8.18` (retour complet :
 `bascule-dolibarr-1.8.19.sh retour` dans `_lots_wt/2026-11-09-dolibarr-ventilation-projets/dist/`,
-puis redémarrage. **Non poussé.**
+puis redémarrage) et `.backup-dolibarr-erp-inno3-v2-2026-11-30-v1.8.19-avant-description`
+(`server.py` d'avant la correction). Worktrees et branches des lots retirés le 30/11, `dist/`
+gardé. **Non poussé.**
 
 ## Ce qui change
 
@@ -153,26 +157,46 @@ puis redémarrage. **Non poussé.**
   identique au témoin. Réel : installé identique au candidat, `server.py` et `dolibarr.py`
   identiques à `main`, réglages inchangés par empreinte.
 
+## Recette réelle du 30/11/2026, lecture seule
+
+Processus Dolibarr lancés le 28/11 à 16:39, `server.py` installé identique à `main`.
+Utilisateur 5, 2026 : `aggregate="project"` sans projet répond en 0,61 s, une seule requête,
+`scope.projects="all"` (le compte de la clef voit tous les projets), totaux certifiés :
+53 projets, 1 217 saisies, 5 297 220 s. Comparé au parcours par tâche du même connecteur,
+`project_id` et `aggregate="project"` :
+
+| Projet | Route (entre projets) | Parcours par tâche |
+|---|---|---|
+| 46 | 228 600 s, 53 saisies | 228 600 s, 53 saisies, 11 tâches |
+| 73 | 565 440 s, 106 saisies | 565 440 s, 106 saisies, 2 tâches |
+| 89 | 1 055 280 s, 326 saisies | 1 055 280 s, 326 saisies, 7 tâches |
+| 129 (tâches masquées) | 30 600 s, 10 saisies | 30 600 s, 10 saisies, 9 tâches par `GET tasks` |
+| 175 | 3 600 s, 1 saisie | 3 600 s, 1 saisie, 7 tâches |
+
+46 et 175 sont égaux au relevé du 06/11 ; 73 a gagné 11 saisies depuis. `aggregate="user"`
+et `"month"` retombent sur le même total (onze mois, 1 217 saisies). Sans filtre,
+`aggregate="year"` : 4 697 saisies de 2022 à 2026 en 0,44 s.
+
+Relevé pendant la recette et corrigé (`926b935`, fusion `c48b833`) : dans la description de
+l'outil, les phrases sur `truncated` et `next_cursor` suivaient le paragraphe des totaux entre
+projets, où `cursor` est refusé. Elles reviennent au paragraphe des totaux d'une tâche ou d'un
+projet. Test ajouté, en erreur avant la correction ; suite 2 153 réussis, 4 ignorés, ruff
+propre ; démarrage et banc rejoués sur l'installé (`dist/banc-1.8.19-installe-20261130.json`).
+
 ## Non vérifié
 
-- Aucun appel réel : le client n'a pas encore rechargé le connecteur. Seul Benjamin peut le
-  redémarrer ; lancer le bundle hors du client demanderait de manipuler la clef, ce qui est exclu.
-- Droit `projet all lire` du compte de la clef : non vérifié. Sans lui, la route rendra
-  `scope.projects="authorized"` et le connecteur ne certifiera pas les totaux.
+- Route absente ou refus 403 en réel : vus au banc seulement, la production porte la 6.82.0.
+- Description corrigée : pas encore chargée par le client (prochain redémarrage).
 - Délai d'une route absente : `api_get` rejoue un 501 deux fois (1 s puis 2 s) avant l'erreur,
   qui reste sous le budget de 20 s par défaut. Vu au banc : trois requêtes, puis l'erreur.
 
 ## Suite ordonnée
 
-1. Fait le 10/11 : fusion et installation.
-2. Benjamin : redémarrage complet du client (sous Linux, quitter l'application, pas seulement
-   la fenêtre). Vérifier ensuite que les processus Dolibarr datent d'après le redémarrage.
-3. Recette en lecture seule : `aggregate="project"`, `user_id=5`, 2026, sans projet ; comparer
-   `by_project` aux totaux de la route relevés le 06/11 (projets 46, 73, 175) et lire
-   `scope.projects`.
-4. Push, sur accord : `main` d'ici est en avance sur `origin` (WordPress 1.6.2 et 1.8.19),
-   celui de l'extension aussi (0.9.3).
-5. Après la recette, retirer les deux worktrees du lot et leurs branches, fusionnées ; garder `dist/`.
+1. Faits : fusion et installation le 10/11, recette réelle, correction de la description et
+   retrait des worktrees le 30/11.
+2. Push, sur accord : `main` d'ici est en avance sur `origin` (WordPress 1.6.2, Nextcloud 1.5.2
+   et 1.6.0, Dolibarr 1.8.19, notes de reprise), celui de l'extension aussi (0.9.3). Publier
+   ensuite les sections « Non publié » des CHANGELOG.
 
 # Reprise du 09/11/2026 : WordPress 1.6.2, `wp_test_verify_ssl` vérifie par défaut
 
@@ -287,8 +311,8 @@ environnement (compté sans afficher les valeurs).
 ## Restent ouverts
 
 1. Tranché le 09/11/2026 : WordPress 1.6.2, défaut `"true"` (section du 09/11 en tête). `compact` est tranché.
-2. Fournisseur de la route d'agrégat (#8070) : 1.8.19 avec l'extension 0.9.3, fusionné et
-   installé le 10/11, recette réelle après redémarrage (voir la reprise du 09/11 en tête).
+2. Fournisseur de la route d'agrégat (#8070) : 1.8.19 avec l'extension 0.9.3, installé et
+   recetté en réel le 30/11 ; reste le push (voir la reprise du 09/11).
 3. Fait le 09/11/2026, accord de Benjamin : `2335650` poussé par son empreinte sur `origin` et
    `sauvegarde` (`2229a3f..2335650`, crochet `pre-push` vert : 2 076 réussis, 4 ignorés, ruff propre).
    Les dix worktrees `lot/` et `integration/` fusionnés sont retirés sans forcer (aucun fichier
