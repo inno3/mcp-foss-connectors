@@ -275,6 +275,18 @@ def test_docstring_decrit_le_mode_et_son_refus_de_balayer():
     assert "scope.projects" in doc and "scope_restricted" in doc
 
 
+def test_docstring_le_curseur_reste_au_mode_par_tache_ou_projet():
+    """Relevé dans la description chargée par le client le 30/11/2026 : les phrases sur
+    truncated et next_cursor suivaient le paragraphe des totaux entre projets, où
+    cursor est refusé, et semblaient s'y appliquer."""
+    doc = server.dolibarr_list_time_entries.__doc__
+    entre = doc.index("Totaux entre projets (1.8.19)")
+    assert doc.index("Tant que truncated est vrai") < entre
+    paragraphe = doc[entre:].split("\n\n")[0]
+    assert "next_cursor" not in paragraphe
+    assert "tasks_warning" not in paragraphe
+
+
 def test_aucun_nom_de_route_privee_dans_le_coeur_public():
     source = inspect.getsource(server)
     assert "inno3dashboard" not in source

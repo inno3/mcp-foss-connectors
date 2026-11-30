@@ -2339,6 +2339,13 @@ async def dolibarr_list_time_entries(
     ceux de `date`, en GMT ; une ligne sans date est comptee sous sans_date, un
     projet sans reference sous son ID. Avec task_id ou project_id, le perimetre
     reste cette tache ou ce projet : aggregate=project rend une seule ligne.
+    Tant que truncated est vrai, ces totaux sont partiels : reprendre next_cursor
+    avec les memes filtres. Chaque reponse cumule les pages precedentes, ne pas
+    les additionner ; aggregates_complete dit quand le perimetre est couvert.
+    Il reste faux, sans next_cursor, si des taches du projet peuvent manquer :
+    voir tasks_warning ci-dessous. task_limit=100 reduit le nombre d'appels.
+    Ces totaux passent aussi par le curseur, qui s'allonge avec le nombre de
+    groupes.
 
     Totaux entre projets (1.8.19) : aggregate sans task_id ni project_id, avec
     user_id et dates facultatifs, ventile toutes les heures en une requete.
@@ -2347,16 +2354,11 @@ async def dolibarr_list_time_entries(
     jamais les taches a la place. by_project porte project_id, project_ref,
     title, hours, seconds et entries par projet ; by_user, login. source et
     provider nomment l'origine, matched compte les ecritures. Pas de
-    pagination : cursor est refuse, limit et task_limit sans objet.
+    pagination : une seule reponse rend tous les groupes, truncated est
+    toujours faux, cursor est refuse, limit et task_limit sans objet.
     scope.projects vaut all, ou authorized quand le compte de la clef ne voit
     pas tous les projets : aggregates_complete est alors faux,
     reason=scope_restricted, et scan_note donne le nombre de projets comptes.
-    Tant que truncated est vrai, ces totaux sont partiels : reprendre next_cursor
-    avec les memes filtres. Chaque reponse cumule les pages precedentes, ne pas
-    les additionner ; aggregates_complete dit quand le perimetre est couvert.
-    Il reste faux, sans next_cursor, si des taches du projet peuvent manquer :
-    voir tasks_warning ci-dessous. task_limit=100 reduit le nombre d'appels. Ces totaux passent aussi par le
-    curseur, qui s'allonge avec le nombre de groupes.
 
     Aucune ecriture distante. Une erreur conserve les resultats deja collectes.
 
