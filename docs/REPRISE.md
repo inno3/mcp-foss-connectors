@@ -5,6 +5,125 @@ Les chemins dont la cible existe ont été corrigés dans ce document. Ceux qui 
 `/home/jean/...` désignent des emplacements de l'ancien poste qui n'existent plus (worktrees
 retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 
+# Reprise du 30/11/2026 : Dolibarr 1.8.20 et Kanboard 0.19.2, correctifs de lecture
+
+Demande de Benjamin du 30/11/2026 : six défauts relevés en lecture, corrections testées en
+lecture seule, aucune écriture en production, bundles reconstruits. Lot
+`_lots_wt/2026-11-30-correctifs-lecture`, branche `lot/2026-11-30-correctifs-lecture` dans ce
+dépôt et dans `inno3-mcp-extensions`. **Installé le 30/11/2026 à 20 h 19 et commité le
+01/12/2026 sur la branche du lot, à la demande de Benjamin ; ni fusionné, ni poussé.** Le
+client ne charge ces versions qu'après redémarrage complet de Claude Desktop.
+
+Bases : parti de `main` `ffd7541` (Dolibarr 1.8.19, Kanboard 0.19.1) et `5f3a9c9` (extension
+0.9.3), puis avancé par avance rapide, avant l'installation, sur `main` `6896d27` et
+`235e0e6`. `main` y avait reçu dans la journée la description corrigée de
+`dolibarr_list_time_entries` (`926b935`, déjà installée en place à 13 h 54) et la correction
+des données de test périmées de l'extension (`829ff92`). Sans cette intégration,
+l'installation aurait retiré la description corrigée. Conflits résolus à la main : un
+paragraphe de cette description (les deux textes gardés) et ce document. La remise
+`stash@{0}` « lot 30/11 avant integration de main » reste dans chaque dépôt, en filet.
+
+Défauts et correctifs (détail dans les CHANGELOG Dolibarr, Kanboard et de l'extension) :
+
+1. Carnets : `total_tickets_remaining` comptait le brouillon CARNET-2026-00024 (162 au lieu
+   de 142). Extension 0.9.4 : actifs seulement, brouillons à part.
+2. Actions MeetingNotes, `assigned_to` : le module ne filtre que `fk_user_resp`. Mesure en
+   lecture : 441 actions ouvertes rattachées à l'utilisateur 5 ; le candidat en trouve 721
+   (441 + 266 noms libres forts + 14 faibles, 0 ambiguë). Règle du résolveur de mentions du
+   module. Statuts de fiche 0 à 3 documentés et nommés (`status_label`).
+3. Nom du tiers : null sur `dolibarr_get_proposal` (PR2610-0142), identifiant dans
+   `dolibarr_cash_forecast`. `dolibarr_get_thirdparty` rendait bien les six noms cités :
+   non reproduit, seulement durci (repli sur `nom`, absence signalée).
+4. `dolibarr_list_time_entries` : `last_date` par groupe. En mode entre projets, la route
+   d'agrégat du module privé ne la rend pas : null, signalé. Suite possible : ajouter
+   `MAX(element_datehour)` à cette route (dépôt `dolibarr-plugins`, hors de ce lot).
+5. `dolibarr_get_proposal` : `linked_invoices`, lues dans `linkedObjectsIds`
+   (element_element). Vérifié : proposition 163, facture 445 (FA2608-0939).
+6. Kanboard : `status=1` rendait 82 cartes ouvertes en colonne « ✅ Fait » ; c'est l'état
+   réel des cartes (7925 : ouverte, sans date_completed), non un défaut de filtre.
+   `tasks_per_column` porte sur chaque cellule swimlane x colonne. Documenté, comportement
+   inchangé (sortie du candidat identique octet pour octet à celle de l'installé).
+
+Reprise du lot non fusionné `lot/2026-11-11-dolibarr-nom-tiers` (`8093bd0`, factures) :
+`_thirdparty_record` et `_with_thirdparty_name` en sont copiées à l'identique, au même
+endroit. Ce lot reste à fusionner ou abandonner : il couvre les quatre outils de facture.
+
+Vérifications (30/11/2026) :
+
+- Tests rouges avant correctif : 16 Dolibarr, 2 Kanboard (documentation), 11 extension.
+- Après intégration de `main` : suite de ce dépôt 2 176 réussis, 4 ignorés ; extension
+  contre ce cœur 550 réussis, aucun échec (les 17 échecs de la fixture `CARNET` expirée
+  sont réglés sur `main` par `829ff92`). Ruff propre sur les deux dépôts. Avant
+  intégration : 2 174 réussis, et 533 réussis plus ces 17 échecs.
+- `dist/construire.sh` : repack des extensions installées, seuls serveur, extension
+  vendorisée (un seul dist-info, 0.9.4) et version changent. `check_mcp_stdio.py` sous
+  `/usr/bin/python3`, depuis les archives : 113 outils Dolibarr (1.8.20), 53 Kanboard.
+- Recette réelle en lecture seule des candidats contre la production par
+  `dist/appel_lecture.py` (liste blanche d'outils de lecture, réglages lus dans
+  `/proc/<pid>/environ` du client sans les afficher) ; sorties dans `dist/recette/`,
+  locales, avec des données clients : ne pas les committer.
+- `dist/bascule.sh installer | retour` essayé sur copie : conforme, second `installer`
+  refusé, `retour` identique au témoin.
+
+Livrables dans `dist/`, reconstruits après intégration de `main` :
+`dolibarr-erp-inno3-v2-1.8.20.mcpb` (sha256 `4136c6eb…488f`) et
+`kanboard-inno3-v7-0.19.2.mcpb` (`b9b5fe35…1d6f`). Serveur Dolibarr `23aa726f…`, extension
+`26b86ece…`, Kanboard `ae7e7395…`, identiques au commit du lot. `check_mcp_stdio.py`
+refait sur ces archives : 113 outils Dolibarr (1.8.20, stderr vide), 53 Kanboard.
+`construire.sh` les refait et affiche les empreintes complètes ; le zip n'est pas
+reproductible à l'octet (dates des fichiers), son contenu l'est. Premières archives, avant
+intégration (`c3eac30b…`, `b6ac8c87…`), de 20 h 19 (`8a6d8716…`, `1d9e5f10…`) et de
+20 h 22 (`f9217250…`, `67e9a870…`) : périmées, ne pas les installer. `construire.sh` part de l'installé et attend 1.8.19 : depuis
+l'installation, le lancer avec `EXT_ROOT` vers une copie qui remet `manifest.json` et `src/`
+des sauvegardes 1.8.19 et 0.19.1.
+
+Installation du 30/11/2026, 20 h 19 : `dist/bascule.sh installer`. Installé identique aux
+candidats (`diff -r`), un seul dist-info `inno3_mcp_extensions-0.9.4`. Sauvegardes hors de
+`Claude Extensions`, dans `~/Sauvegarde/Archives/claude-extensions-anciennes-versions/` :
+`.backup-dolibarr-erp-inno3-v2-2026-11-30-v1.8.19` (serveur identique à `main` `6896d27`)
+et `.backup-kanboard-inno3-v7-2026-11-30-v0.19.1`. Retour arrière : `bascule.sh retour`.
+
+Incident corrigé : l'archive de 20 h 19 portait, dans la description de
+`dolibarr_list_time_entries`, une ligne de marqueur de conflit (`>>>>>>> Stashed changes`)
+laissée par l'intégration de `main`. Invisible aux tests (docstring), relevée par
+`git diff --check` après installation. Retirée, test
+`test_aucun_marqueur_de_conflit_dans_le_serveur` ajouté (en échec sur le fichier installé
+alors, réussi après), suite 2 176 réussis, archives refaites, puis `src/server.py` et deux
+métadonnées du dist-info (`direct_url.json`, `RECORD`, chemin de construction) remplacés en
+place à 20 h 22 ; installé identique aux candidats (`diff -r`), contrôle stdio de l'installé :
+113 outils, 1.8.20, stderr vide. Le client n'avait pas redémarré entre-temps : aucune version
+fautive n'a été chargée.
+
+Avant le commit du 01/12/2026, données réelles retirées des fichiers suivis : le nom du
+tiers 44 (ce dépôt est public, aucun nom de client n'y figure) devient « Institut Exemple »
+dans les tests, et un nom de personne relevé dans un libellé d'action devient « Alex
+Martin » dans un commentaire et un test de l'extension. Les références de documents
+restent, comme ailleurs dans le dépôt. Le commentaire change l'extension : archives
+refaites, extension vendorisée (`inno3_mcp_ext` et son dist-info) remplacée en place le
+01/12/2026 à 20 h 32 ; installé identique aux candidats (`diff -r`), contrôle stdio de
+l'installé : 113 outils, 1.8.20, stderr vide.
+
+Une autre sauvegarde du jour, `.backup-dolibarr-erp-inno3-v2-2026-11-30-v1.8.19-avant-description`,
+vient de la correction de 13 h 54 : ce n'est pas celle de ce lot.
+
+Coordination : la session du lot `lot/2026-11-30-dolibarr-agenda-pages`
+(`_lots_wt/2026-11-30-dolibarr-agenda-pages`, base `main` `6896d27`) prépare Dolibarr
+1.8.21 (`_scan_list`, `dolibarr_list_actions_open`), à fusionner, pousser et installer en
+place avec l'accord de Benjamin. Prévenue le 30/11 à 20 h 20 : un serveur 1.8.21 construit
+depuis `main` seul retirerait les correctifs de ce lot. Ordre à trancher : fusionner ce lot
+d'abord, ou construire la 1.8.21 sur `main` + ce lot. Conflits attendus : version,
+manifeste, haut du CHANGELOG. Réponse de cette session le 30/11 au soir : elle n'installe et
+ne fusionne rien avant la décision de Benjamin ; son lot est commité (`36468b2`) ; elle a
+préparé `dist/server-1.8.21-combine.py`, fusion à trois voies de ce serveur (`23aa726f…`) et
+du sien, seul conflit la version. Elle annonce 2 183 tests réussis avec ceux de ce lot, non
+vérifié ici. À sa demande, `test_version` de `tests/test_dolibarr_lectures_2026_11_30.py`
+vérifie un minimum (>= 1.8.20) ; `test_version` de `test_dolibarr_time_summary_provider.py`
+est passé en minimum des deux côtés, commentaires différents : conflit attendu, trivial.
+
+Prochaines actions, à arbitrer par Benjamin : redémarrer Claude Desktop puis recette réelle
+des six points par le client ; fusion de ce lot dans `main` avant le lot 1.8.21, puis
+publication ; carte Kanboard 262 ; décider du lot nom-tiers.
+
 # Publication du 30/11/2026 : `main` poussé sur `origin` et `sauvegarde`
 
 `main` poussé le 30/11/2026, accord de Benjamin : `029593f..5a436e6`, 19 commits (WordPress

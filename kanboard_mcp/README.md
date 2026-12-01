@@ -16,6 +16,13 @@ environment variables — no host, login or secret is baked into the code.
 | `KANBOARD_TOKEN_ALT` | no | Personal API token of the agent account. Required for agent writes. |
 | `KANBOARD_DEFAULT_AS_USER` | no | `primary` or `agent`: which account is used when a tool's `as_user` argument is empty. Default `primary`. |
 
+## Version 0.19.2 : ce que status=1 et tasks_per_column veulent dire
+
+Documentation seule. Avec `status=1`, une carte rangée en colonne de fin
+(« Fait ») sort tant qu'elle n'est pas fermée : actif veut dire ouverte, pas en
+cours. `tasks_per_column` et les comptes d'une colonne portent sur chaque
+cellule swimlane x colonne.
+
 ## Version 0.19.1 : complétude des positions
 
 La réponse distingue `column_resolved` et `swimlane_resolved` par carte ;

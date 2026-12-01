@@ -408,7 +408,8 @@ class TestAggregateOnMaskedTasks:
         fake = FakeDolibarr(task_route=[_task(3)], entries={3: [_entry(4)]})
         data = await _list_entries(fake, project_id=PROJECT, aggregate="user")
 
-        assert data["by_user"] == {"1": {"hours": 1.0, "seconds": 3600}}
+        assert data["by_user"] == {"1": {"hours": 1.0, "seconds": 3600,
+                                         "last_date": "2023-02-08"}}
         assert data["total_hours"] == 1.0
         assert data["tasks_total"] == 1
         assert data["aggregates_complete"] is True
@@ -458,7 +459,8 @@ class TestAggregateOnMaskedTasks:
         assert first["aggregates_complete"] is False
         assert second["next_cursor"] is None
         assert second["aggregates_complete"] is True
-        assert second["by_month"] == {"2023-02": {"hours": 2.0, "seconds": 7200}}
+        assert second["by_month"] == {"2023-02": {"hours": 2.0, "seconds": 7200,
+                                                  "last_date": "2023-02-08"}}
 
     async def test_a_resume_whose_discovery_turns_uncertified_is_not_complete(self) -> None:
         # Le cumul porté par le curseur ne doit pas passer pour un total certifié
