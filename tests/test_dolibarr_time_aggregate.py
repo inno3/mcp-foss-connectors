@@ -236,7 +236,8 @@ async def test_ligne_sans_date_comptee_et_nommee(monkeypatch):
 async def test_projet_sans_reference(monkeypatch, scope, over, key):
     api(monkeypatch, [line(1, **over)], n=1)
     data = await listed(aggregate="project", **scope)
-    assert data["by_project"] == {key: {"hours": 1.0, "seconds": 3600}}
+    assert data["by_project"] == {key: {"hours": 1.0, "seconds": 3600,
+                                        "last_date": "2026-02-12"}}
 
 
 async def test_agregat_exige_toujours_un_perimetre(monkeypatch):
@@ -278,7 +279,8 @@ async def test_le_curseur_cumule_jusqu_au_total_complet(monkeypatch):
         assert data["reason"] == "task_limit" and data["scan_note"]
     assert pages == 4
     assert data["aggregates_complete"] is True and "scan_note" not in data
-    assert data["by_user"] == {"7": {"hours": 0.35, "seconds": 1260}}
+    assert data["by_user"] == {"7": {"hours": 0.35, "seconds": 1260,
+                                     "last_date": "2026-02-12"}}
     assert data["total_seconds"] == 1260 and data["matched"] == 21
     assert calls.count("tasks/1/timespent") == 1
 

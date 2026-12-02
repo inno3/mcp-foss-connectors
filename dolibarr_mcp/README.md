@@ -5,7 +5,11 @@ MCP server for the [Dolibarr](https://www.dolibarr.org/) ERP/CRM REST API (Dolib
 Part of [**mcp-foss-connectors**](../README.md). Configured entirely through
 environment variables : no host, login or secret is baked into the code.
 
-**Version courante : 1.8.19, non publiée.** Voir le [CHANGELOG](CHANGELOG.md).
+**Version courante : 1.8.20, non publiée.** Voir le [CHANGELOG](CHANGELOG.md).
+
+1.8.20 : `dolibarr_get_proposal` et `dolibarr_cash_forecast` nomment le tiers, lu sur
+sa fiche ; `dolibarr_get_proposal` rend ses factures liées (`linked_invoices`) ;
+`dolibarr_list_time_entries` donne `last_date`, le dernier jour de saisie, par groupe.
 
 Les tâches d'un projet non public dont le compte de la clef n'est pas contact sont
 désormais retrouvées par `GET tasks`, et un total qu'un masquage peut encore fausser

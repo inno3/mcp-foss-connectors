@@ -236,7 +236,8 @@ async def test_compteur_et_note_portent_sur_la_page_rendue(api, nom):
     ({"cond_reglement_id": "0"}, [None, None, None]),
 ])
 async def test_condition_du_tiers_ou_absence_de_parametrage(api, condition, attendu):
-    api["tiers"][37] = {"id": 37, **condition}
+    # Un tiers réel porte un nom ; sans lui, 1.8.20 signale "name" indisponible.
+    api["tiers"][37] = {"id": 37, "name": "ACME SAS", **condition}
     reponse = json.loads(await server.dolibarr_get_thirdparty(37))
     assert [reponse[c] for c in CHAMPS_CONDITION] == attendu
     assert reponse["unavailable_fields"] == []

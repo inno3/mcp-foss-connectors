@@ -34,7 +34,7 @@ logger = logging.getLogger("kanboard-mcp")
 
 mcp = FastMCP("kanboard")
 
-SERVER_VERSION = "0.19.1"
+SERVER_VERSION = "0.19.2"
 _identity_lock = asyncio.Lock()
 
 # kanboard_my_overdue(with_columns=True) : getBoard rend toutes les cartes du
@@ -1958,12 +1958,30 @@ async def kanboard_get_board(
 
     Parametres :
     - project_id : ID du projet (obligatoire)
-    - tasks_per_column : nombre max de cartes detaillees par colonne
-      (defaut 10, max 100)
+    - tasks_per_column : nombre max de cartes detaillees par colonne et
+      par swimlane (defaut 10, max 100). La limite porte sur chaque cellule
+      swimlane x colonne, pas sur la colonne du projet : une colonne presente
+      dans 8 swimlanes peut rendre jusqu'a 8 x tasks_per_column cartes.
     - status : perimetre des cartes. 1 = cartes actives (defaut, c'est ce
       qu'affiche un tableau Kanboard), 0 = cartes fermees seulement,
       -1 = toutes. -1 restitue le perimetre rendu par les versions
       anterieures a 0.17.2 dans le depot canonique (dont la 0.17.1 installee).
+
+    ACTIF VEUT DIRE OUVERTE, PAS EN COURS : `is_active` est l'etat ouverte ou
+    fermee de la carte dans Kanboard, independant de sa colonne. Ranger une
+    carte dans une colonne de fin (« Fait », « Done ») ne la ferme pas : elle
+    reste active et sort avec status=1 tant qu'on ne la ferme pas, par
+    kanboard_close_task ou par une action automatique du projet. Releve du
+    30/11/2026 sur le projet 262 : 82 cartes actives dans les colonnes
+    « ✅ Fait » ; la carte 7925, par exemple, y est ouverte, sans
+    date_completed. Pour une file de travail, ecarter aussi les colonnes de
+    fin ; pour un bilan de ce qui est termine, lire ces colonnes avec
+    status=-1.
+
+    PORTEE PAR SWIMLANE : la reponse est une liste de swimlanes, chacune avec
+    ses colonnes. `task_count`, `total`, `shown` et `truncated` comptent les
+    cartes d'une cellule swimlane x colonne ; le total d'une colonne pour le
+    projet est la somme de ses task_count sur les swimlanes.
 
     PERIMETRE : `task_count`, `total` et la liste `tasks` d'une colonne portent
     tous sur le meme perimetre, celui demande par `status`. Ce n'etait pas le

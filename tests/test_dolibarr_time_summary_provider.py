@@ -88,9 +88,9 @@ async def test_ventilation_par_projet_en_un_appel_du_fournisseur():
     assert calls == [("project", 5, "2026-01-01", "2026-12-31")]
     assert data["by_project"] == {
         "PJ2601-0046": {"hours": 63.5, "seconds": 228600, "entries": 53, "project_id": 46,
-                        "project_ref": "PJ2601-0046", "title": "Audit"},
+                        "project_ref": "PJ2601-0046", "title": "Audit", "last_date": None},
         "PJ2609-0175": {"hours": 1.0, "seconds": 3600, "entries": 1, "project_id": 175,
-                        "project_ref": "PJ2609-0175", "title": "Atelier"},
+                        "project_ref": "PJ2609-0175", "title": "Atelier", "last_date": None},
     }
     assert data["total_seconds"] == 232200
     assert data["total_hours"] == 64.5
@@ -120,7 +120,7 @@ async def test_ventilation_par_personne_porte_le_login():
     server.register_time_summary_provider(provider_returning(summary(rows)))
     data = await listed(aggregate="user")
     assert data["by_user"]["5"] == {"hours": 2.0, "seconds": 7200, "entries": 2,
-                                    "user_id": 5, "login": "bjean"}
+                                    "user_id": 5, "login": "bjean", "last_date": None}
     # Une personne inconnue est nommée, jamais écartée : la somme boucle.
     assert data["by_user"]["sans_utilisateur"]["seconds"] == 60
     assert data["total_seconds"] == 7260
@@ -132,8 +132,8 @@ async def test_ventilation_par_mois_et_periode_manquante():
     server.register_time_summary_provider(provider_returning(summary(rows)))
     data = await listed(aggregate="month")
     assert data["by_month"] == {
-        "2026-01": {"hours": 1.0, "seconds": 3600, "entries": 1},
-        "sans_date": {"hours": 0.5, "seconds": 1800, "entries": 1},
+        "2026-01": {"hours": 1.0, "seconds": 3600, "entries": 1, "last_date": None},
+        "sans_date": {"hours": 0.5, "seconds": 1800, "entries": 1, "last_date": None},
     }
 
 
@@ -294,4 +294,6 @@ def test_aucun_nom_de_route_privee_dans_le_coeur_public():
 
 
 def test_version():
-    assert server.__version__ == "1.8.19"
+    # Version minimale : le crochet existe depuis la 1.8.19 (même règle que
+    # tests/test_dolibarr_tasks_assigned_to.py).
+    assert tuple(map(int, server.__version__.split("."))) >= (1, 8, 19)

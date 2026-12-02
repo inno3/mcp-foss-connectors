@@ -1,5 +1,16 @@
 # Changelog Kanboard
 
+## 0.19.2 (non publié, 30/11/2026)
+
+- Documentation de `kanboard_get_board`, comportement inchangé. `is_active` veut dire
+  « carte ouverte », pas « en cours » : une carte rangée en colonne de fin reste active
+  tant qu'elle n'est pas fermée. Relevé du 30/11/2026 sur le projet 262 : 82 cartes
+  actives dans les colonnes « ✅ Fait », dont la 7925, ouverte, sans date_completed.
+- `tasks_per_column`, `task_count`, `total` et `shown` portent sur chaque cellule
+  swimlane x colonne, pas sur la colonne du projet. Documenté plutôt que changé : c'est
+  la forme du tableau Kanboard, et la réponse reste une liste de swimlanes.
+- Tests : `tests/test_kanboard_board_perimetre.py`.
+
 ## 0.19.1 (01/11/2026)
 
 - La complétude de `with_columns` exige la colonne et la swimlane. Une carte

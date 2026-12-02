@@ -34,7 +34,7 @@ from pydantic import Field
 logging.basicConfig(level=logging.WARNING, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("dolibarr-mcp")
 
-__version__ = "1.8.19"
+__version__ = "1.8.20"
 
 mcp = FastMCP("dolibarr", log_level="WARNING")
 mcp._mcp_server.version = __version__
@@ -778,6 +778,55 @@ async def _creation_payment_terms(
     return resultat
 
 
+async def _thirdparty_record(identifiant: int, cache: dict) -> tuple[dict | None, str | None]:
+    """Lit un tiers une seule fois par appel d'outil, succès comme échec.
+
+    Le cache est partagé entre le nom et les conditions de règlement : une page
+    de factures ne lit chaque tiers distinct qu'une fois.
+    """
+    if identifiant not in cache:
+        try:
+            tiers = await api_get(f"thirdparties/{identifiant}")
+            if not isinstance(tiers, dict) or "error" in tiers:
+                raise ValueError("Réponse tiers illisible.")
+            cache[identifiant] = (tiers, None)
+        except Exception as exc:
+            cache[identifiant] = (None, _format_error(exc))
+    return cache[identifiant]
+
+
+async def _with_thirdparty_name(resultat: dict, source: dict, cache: dict,
+                                list_row: bool = False) -> None:
+    """Rend thirdparty_id et thirdparty_name d'une facture.
+
+    L'API REST Dolibarr ne joint pas le nom du tiers aux factures (constat du
+    10/11/2026 sur FA2605-0927) : sans lecture du tiers, le connecteur rendait
+    null en détail et l'identifiant à la place du nom en liste. Un nom déjà
+    porté par la facture est repris sans lecture. Un tiers illisible laisse la
+    facture lisible : thirdparty_name null, thirdparty_name_error et
+    unavailable_fields le signalent.
+    """
+    identifiant = _id_int(_first_present(source, "socid", "thirdparty_id", "fk_soc"))
+    nom = source.get("thirdparty_name") or None
+    erreur = None
+    if nom is None:
+        if not identifiant:
+            erreur = "Identifiant de tiers absent ou illisible."
+        else:
+            tiers, erreur = await _thirdparty_record(identifiant, cache)
+            if tiers is not None:
+                nom = _first_present(tiers, "name", "nom") or None
+                if nom is None:
+                    erreur = "Le tiers lu ne porte pas de nom."
+    resultat["thirdparty_id"] = identifiant
+    resultat["thirdparty_name"] = nom
+    if list_row:
+        resultat["thirdparty"] = nom
+    if erreur:
+        resultat["thirdparty_name_error"] = erreur
+        resultat.setdefault("unavailable_fields", []).append("thirdparty_name")
+
+
 async def _payment_terms_fields(row: dict, thirdparty_cache: dict, include: bool) -> dict:
     """Une lecture complémentaire refusée ne doit pas masquer la facture elle-même."""
     champs = ("cond_reglement_id", "cond_reglement_code", "cond_reglement_label")
@@ -906,6 +955,17 @@ def _sf_ref_search(search: str, fields: "tuple[str, ...]") -> str:
 def _sort_order(sort: str) -> str:
     """'asc' → 'ASC', tout le reste → 'DESC' (défaut : plus récent d'abord)."""
     return "ASC" if str(sort).lower().startswith("a") else "DESC"
+
+
+def _is_ymd(value: Any) -> bool:
+    """Vrai pour une date YYYY-MM-DD bien formée et existante."""
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    try:
+        _date_str_to_ts(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _valid_dates(**dates: str) -> str:
@@ -2144,6 +2204,9 @@ async def _fetch_time_entries(task_id: int) -> list[dict]:
 #:   sont pas comptés : les totaux ne sont alors pas certifiés ;
 #: - source : texte qui nomme l'origine des totaux ;
 #: - total_seconds, facultatif : comparé à la somme des lignes.
+#: Chaque ligne peut porter last_date (1.8.20), facultatif : jour YYYY-MM-DD,
+#: ou horodatage dont les dix premiers caractères le sont, de la dernière
+#: écriture du groupe. Absent de toutes les lignes, il est déclaré indisponible.
 #: Une exception devient l'erreur de l'outil, sans aucun total.
 TIME_SUMMARY_PROVIDER = None
 
@@ -2177,6 +2240,22 @@ def _summary_int(row: dict, key: str) -> int:
     if not math.isfinite(number) or number < 0 or number != int(number):
         raise ValueError(f"{key} doit être un entier positif : {value!r}")
     return int(number)
+
+
+def _summary_last_date(row: dict) -> str | None:
+    """Jour de la dernière saisie d'une ligne de fournisseur, s'il le rend.
+
+    Facultatif : `last_date`, `YYYY-MM-DD` ou `YYYY-MM-DD HH:MM:SS` (jour GMT
+    de l'horodatage, comme `date`). Une valeur illisible lève ValueError,
+    jamais une date inventée.
+    """
+    value = row.get("last_date")
+    if value in (None, ""):
+        return None
+    day = str(value)[:10]
+    if not _is_ymd(day):
+        raise ValueError(f"last_date illisible : {value!r}")
+    return day
 
 
 def _summary_group(row: dict, aggregate: str) -> tuple[str, dict]:
@@ -2226,15 +2305,21 @@ async def _time_summary_across_projects(
         if not isinstance(scope, dict) or scope.get("projects") not in ("all", "authorized"):
             raise ValueError(f"scope.projects doit valoir all ou authorized : {scope!r}")
         groups: dict[str, dict] = {}
+        dates_known = False
         for row in summary["rows"]:
             if not isinstance(row, dict):
                 raise ValueError(f"ligne non objet : {row!r}")
             seconds, count = _summary_int(row, "seconds"), _summary_int(row, "entries")
             key, identity = _summary_group(row, aggregate)
-            group = groups.setdefault(key, {"seconds": 0, "entries": 0, **identity})
+            group = groups.setdefault(key, {"seconds": 0, "entries": 0, **identity,
+                                            "last_date": None})
             # Deux lignes sous une même clef s'additionnent : aucune n'est perdue.
             group["seconds"] += seconds
             group["entries"] += count
+            last = _summary_last_date(row)
+            if last:
+                dates_known = True
+                group["last_date"] = max(group["last_date"] or "", last)
         announced = None
         if summary.get("total_seconds") is not None:
             announced = _summary_int(summary, "total_seconds")
@@ -2270,6 +2355,13 @@ async def _time_summary_across_projects(
             for key, g in sorted(groups.items())
         },
     }
+    if not dates_known and groups:
+        result["unavailable_fields"] = ["last_date"]
+        result["last_date_unavailable"] = (
+            f"Le fournisseur {name} ne rend pas la date de dernière saisie : last_date "
+            "vaut null. La lire par task_id ou project_id, ou faire ajouter last_date "
+            "aux lignes de la route d'agrégat."
+        )
     notes = []
     if restricted:
         notes.append(
@@ -2347,6 +2439,13 @@ async def dolibarr_list_time_entries(
     Ces totaux passent aussi par le curseur, qui s'allonge avec le nombre de
     groupes.
 
+    Derniere saisie (1.8.20) : chaque groupe porte aussi last_date, le dernier
+    jour (GMT, comme `date`) d'une ecriture du groupe dans le perimetre et les
+    filtres, null si aucune n'est datee. Avec aggregate=user, c'est la derniere
+    date de saisie de chaque personne. Elle suit le curseur comme les totaux,
+    et vaut un minimum tant que aggregates_complete est faux. Hors aggregate,
+    by_user et by_task la portent aussi, sur les taches lues dans l'appel.
+
     Totaux entre projets (1.8.19) : aggregate sans task_id ni project_id, avec
     user_id et dates facultatifs, ventile toutes les heures en une requete.
     Ce mode demande un fournisseur d'agregat installe par une extension (route
@@ -2356,6 +2455,10 @@ async def dolibarr_list_time_entries(
     provider nomment l'origine, matched compte les ecritures. Pas de
     pagination : une seule reponse rend tous les groupes, truncated est
     toujours faux, cursor est refuse, limit et task_limit sans objet.
+    last_date n'y est rendu que si le fournisseur le donne : sinon il vaut
+    null, "last_date" figure dans unavailable_fields et last_date_unavailable
+    le dit. Si le fournisseur installe ne le donne pas, passer par task_id ou
+    project_id pour une date de derniere saisie.
     scope.projects vaut all, ou authorized quand le compte de la clef ne voit
     pas tous les projets : aggregates_complete est alors faux,
     reason=scope_restricted, et scan_note donne le nombre de projets comptes.
@@ -2427,6 +2530,7 @@ async def dolibarr_list_time_entries(
             scope.append(aggregate)
         current, offset, emitted = 0, 0, 0
         carried: dict[str, int] = {}
+        carried_lasts: dict[str, str] = {}
         if cursor:
             try:
                 # Un curseur d'agrégat porte le cumul de chaque groupe, d'où sa taille.
@@ -2444,6 +2548,12 @@ async def dolibarr_list_time_entries(
                     if (not isinstance(carried, dict)
                             or any(type(v) is not int or v < 0 for v in carried.values())):
                         raise ValueError()
+                    # Depuis 1.8.20, la dernière date de chaque groupe suit le
+                    # cumul : un curseur d'agrégat sans elle la perdrait.
+                    carried_lasts = decoded["lasts"]
+                    if (not isinstance(carried_lasts, dict)
+                            or any(not _is_ymd(v) for v in carried_lasts.values())):
+                        raise ValueError()
             except (ValueError, KeyError, TypeError, UnicodeError):
                 raise ValueError("Curseur invalide : reprendre next_cursor avec les memes filtres.") from None
 
@@ -2454,6 +2564,15 @@ async def dolibarr_list_time_entries(
                 sums[key] = sums.get(key, 0) + (entry["seconds"] or 0)
             return sums
 
+        def group_lasts() -> dict[str, str]:
+            """Dernier jour de saisie de chaque groupe, pages précédentes comprises."""
+            lasts = dict(carried_lasts)
+            for entry in scanned_entries:
+                if entry["date"]:
+                    key = _time_group_key(entry, aggregate, project_id)
+                    lasts[key] = max(lasts.get(key, ""), entry["date"])
+            return lasts
+
         def next_token(tid: int, position: int) -> str:
             state: dict[str, Any] = {
                 "v": 2, "scope": scope, "task": tid, "offset": position,
@@ -2462,7 +2581,8 @@ async def dolibarr_list_time_entries(
             if aggregate:
                 # Chaque tâche n'est lue qu'une fois : le cumul suit le curseur,
                 # et emitted y compte les écritures cumulées, aucune n'étant rendue.
-                state.update(emitted=emitted + len(scanned_entries), sums=group_sums())
+                state.update(emitted=emitted + len(scanned_entries), sums=group_sums(),
+                             lasts=group_lasts())
             return base64.urlsafe_b64encode(json.dumps(
                 state, separators=(",", ":"),
             ).encode()).decode()
@@ -2530,6 +2650,7 @@ async def dolibarr_list_time_entries(
 
         if aggregate:
             sums = group_sums()
+            lasts = group_lasts()
             seconds_total = sum(sums.values())
             complete = next_cursor is None and tasks_known
             totals = {
@@ -2543,7 +2664,8 @@ async def dolibarr_list_time_entries(
                 "elapsed_seconds": round(time.monotonic() - (deadline - budget), 3),
                 "aggregates_complete": complete,
                 "total_hours": _seconds_to_hours(seconds_total), "total_seconds": seconds_total,
-                f"by_{aggregate}": {k: {"hours": _seconds_to_hours(v), "seconds": v}
+                f"by_{aggregate}": {k: {"hours": _seconds_to_hours(v), "seconds": v,
+                                        "last_date": lasts.get(k)}
                                     for k, v in sorted(sums.items())},
             }
             if discovery is not None:
@@ -2570,12 +2692,16 @@ async def dolibarr_list_time_entries(
         if not tasks_known:
             aggregates_complete = False
         by_user, by_task = {}, {}
+        last_user, last_task = {}, {}
         for entry in scanned_entries:
             seconds = entry["seconds"] or 0
             uid = str(entry["user_id"])
             key = entry["task_ref"] or str(entry["task_id"])
             by_user[uid] = by_user.get(uid, 0) + seconds
             by_task[key] = by_task.get(key, 0) + seconds
+            if entry["date"]:
+                last_user[uid] = max(last_user.get(uid, ""), entry["date"])
+                last_task[key] = max(last_task.get(key, ""), entry["date"])
         total_seconds = sum(e["seconds"] or 0 for e in scanned_entries)
         result = {
             "task_id": task_id or None, "project_id": project_id or None,
@@ -2590,8 +2716,10 @@ async def dolibarr_list_time_entries(
             "elapsed_seconds": round(time.monotonic() - (deadline - budget), 3),
             "aggregates_scope": "scanned_tasks", "aggregates_complete": aggregates_complete,
             "total_hours": _seconds_to_hours(total_seconds), "total_seconds": total_seconds,
-            "by_user": {k: {"hours": _seconds_to_hours(v), "seconds": v} for k, v in by_user.items()},
-            "by_task": {k: {"hours": _seconds_to_hours(v), "seconds": v} for k, v in by_task.items()},
+            "by_user": {k: {"hours": _seconds_to_hours(v), "seconds": v,
+                            "last_date": last_user.get(k)} for k, v in by_user.items()},
+            "by_task": {k: {"hours": _seconds_to_hours(v), "seconds": v,
+                            "last_date": last_task.get(k)} for k, v in by_task.items()},
             "entries": [{c: e[c] for c in columns} for e in entries],
         }
         if not requested:
@@ -3314,14 +3442,22 @@ async def dolibarr_get_thirdparty(thirdparty_id: int) -> str:
     `note_public_length` donne la longueur réelle du texte nettoyé. Ces deux
     champs sont toujours présents. Elle était coupée à 300 caractères sans le
     dire.
+
+    Nom (1.8.20) : `name` est lu sur `name`, puis sur l'ancien champ `nom`.
+    S'il reste vide, il vaut null, avec `name_error` et "name" dans
+    `unavailable_fields` : un nom vide n'est jamais rendu comme un nom.
     """
     try:
         tp = await api_get(f"thirdparties/{thirdparty_id}")
+        if not isinstance(tp, dict):
+            return f"Réponse tiers inattendue : {tp!r}"
         # Filtrer les champs utiles pour économiser les tokens
         note_text, note_truncated, note_length = _bounded_note(tp.get("note_public"))
+        nom = next((str(v).strip() for v in (tp.get("name"), tp.get("nom"))
+                    if v is not None and str(v).strip()), None)
         result = {
             "id": tp.get("id"),
-            "name": tp.get("name"),
+            "name": nom,
             "name_alias": tp.get("name_alias"),
             "email": tp.get("email"),
             "phone": tp.get("phone"),
@@ -3346,6 +3482,9 @@ async def dolibarr_get_thirdparty(thirdparty_id: int) -> str:
         result.update(_payment_term_values(tp, dictionnaire))
         if dictionnaire["error"]:
             result["payment_terms_unavailable"] = dictionnaire["error"]
+        if nom is None:
+            result["name_error"] = "Dolibarr n'a rendu ni name ni nom pour ce tiers."
+            result.setdefault("unavailable_fields", []).append("name")
         return _dumps(result)
     except Exception as exc:
         return _format_error(exc)
@@ -6160,6 +6299,85 @@ async def dolibarr_get_invoice(
         return _format_error(exc)
 
 
+#: Factures liées lues au plus par dolibarr_get_proposal ; au-delà, la
+#: réponse le dit par linked_invoices_truncated.
+PROPOSAL_LINKED_INVOICES_MAX = 50
+
+
+def _linked_object_ids(liens: Any) -> dict[str, list[int]]:
+    """IDs liés par type, depuis linkedObjectsIds de l'API Dolibarr.
+
+    Dolibarr rend {type: {rowid de element_element: id de l'objet}}, ou une
+    liste vide quand aucun lien n'existe (tableau PHP vide).
+    """
+    ids: dict[str, list[int]] = {}
+    if not isinstance(liens, dict):
+        return ids
+    for type_objet, valeurs in liens.items():
+        if isinstance(valeurs, dict):
+            valeurs = list(valeurs.values())
+        if not isinstance(valeurs, list):
+            valeurs = [valeurs]
+        uniques = sorted({i for i in (_id_int(v) for v in valeurs) if i})
+        if uniques:
+            ids[str(type_objet)] = uniques
+    return dict(sorted(ids.items()))
+
+
+async def _proposal_linked_invoices(p: dict) -> dict:
+    """Factures liées à une proposition, lues une à une ; jamais un vide inventé.
+
+    L'API rend linkedObjectsIds sur proposals/{id} (fetchObjectLinked, Dolibarr
+    24) : vérifié le 30/11/2026, {"facture": {"169": "445"}} sur la
+    proposition 163. Sans cette clef, le champ est déclaré indisponible.
+    """
+    if "linkedObjectsIds" not in p:
+        return {
+            "linked_invoices": None, "linked_invoices_count": None, "linked_objects": None,
+            "linked_invoices_error": (
+                "L'API n'a pas rendu linkedObjectsIds pour cette proposition : "
+                "les factures liées sont inconnues, pas absentes."
+            ),
+            "_unavailable": True,
+        }
+    objets = _linked_object_ids(p.get("linkedObjectsIds"))
+    a_lire = objets.get("facture", [])
+    factures = []
+    for identifiant in a_lire[:PROPOSAL_LINKED_INVOICES_MAX]:
+        try:
+            inv = await api_get(f"invoices/{identifiant}")
+            if not isinstance(inv, dict) or "error" in inv:
+                raise ValueError("Réponse facture illisible.")
+        except Exception as exc:
+            factures.append({"id": identifiant, "ref": None, "error": _format_error(exc)})
+            continue
+        statut = _first_present(inv, "fk_statut", "statut", "status")
+        reste = inv.get("remaintopay")
+        factures.append({
+            "id": identifiant,
+            "ref": inv.get("ref"),
+            "status": None if statut is None else str(statut),
+            "status_label": _format_invoice_status(statut, inv.get("paye")),
+            "type": None if inv.get("type") is None else str(inv.get("type")),
+            "date": _ts_to_date(_first_present(inv, "date", "datef")) or None,
+            "total_ht": float(inv.get("total_ht") or 0),
+            "total_ttc": float(inv.get("total_ttc") or 0),
+            "remain_to_pay": float(reste) if reste not in (None, "") else None,
+        })
+    resultat = {
+        "linked_invoices": factures,
+        "linked_invoices_count": len(a_lire),
+        "linked_invoices_complete": (
+            all("error" not in f for f in factures)
+            and len(a_lire) <= PROPOSAL_LINKED_INVOICES_MAX
+        ),
+        "linked_objects": objets,
+    }
+    if len(a_lire) > PROPOSAL_LINKED_INVOICES_MAX:
+        resultat["linked_invoices_truncated"] = True
+    return resultat
+
+
 @mcp.tool()
 async def dolibarr_get_proposal(proposal_id: int = 0, ref: str = "") -> str:
     """Détail d'une proposition commerciale par ID numérique ou par référence.
@@ -6176,6 +6394,25 @@ async def dolibarr_get_proposal(proposal_id: int = 0, ref: str = "") -> str:
     champs sont toujours présents : une note écrite par dolibarr_update_proposal
     se vérifie en la relisant. Elle était coupée à 300 caractères sans le dire
     (constat du 14/09/2026 sur la propale 172).
+
+    Tiers (1.8.20) : `thirdparty_name` est lu sur la fiche tiers, l'API des
+    propositions ne le joignant pas : il était null (PR2610-0142, 30/11/2026).
+    `thirdparty_id` garde la valeur rendue par l'API. Tiers illisible :
+    `thirdparty_name` null, `thirdparty_name_error`, et "thirdparty_name" dans
+    `unavailable_fields` ; la proposition reste rendue.
+
+    Factures liées (1.8.20) : `linked_invoices` liste les factures clients que
+    Dolibarr relie à la proposition (table element_element, dans les deux sens),
+    chacune avec id, ref, status, status_label, type (0 standard, 2 avoir,
+    3 acompte), date, total_ht, total_ttc et remain_to_pay. `linked_objects`
+    nomme tous les liens par type d'objet Dolibarr (facture, commande,
+    contrat...), sans les lire. Une facture illisible garde son id avec `error`
+    et `linked_invoices_complete` passe à false. Au plus
+    PROPOSAL_LINKED_INVOICES_MAX factures sont lues, `linked_invoices_truncated`
+    signale le reste. Si l'API ne rend pas les liens, `linked_invoices` vaut
+    null avec `linked_invoices_error` : ce n'est pas « aucune facture ». Une
+    liste vide veut dire qu'aucun lien n'existe dans element_element : une
+    facture créée sans passer par la proposition n'y figure pas.
 
     Paramètres :
     - proposal_id : ID de la propal
@@ -6199,11 +6436,16 @@ async def dolibarr_get_proposal(proposal_id: int = 0, ref: str = "") -> str:
         lines = [_format_doc_line(ln) for ln in lines_raw]
         note_text, note_truncated, note_length = _bounded_note(p.get("note_public"))
 
+        # L'API des propositions ne joint pas le nom du tiers (constat du
+        # 30/11/2026 sur PR2610-0142, tiers 44) : il est lu sur la fiche tiers.
+        # name_alias de la proposition n'a jamais été un nom de tiers.
+        tiers: dict = {}
+        await _with_thirdparty_name(tiers, p, {})
         result = {
             "id": p.get("id"),
             "ref": p.get("ref"),
             "thirdparty_id": p.get("socid"),
-            "thirdparty_name": p.get("thirdparty_name") or p.get("name_alias"),
+            "thirdparty_name": tiers["thirdparty_name"],
             "status": p.get("fk_statut") or p.get("status"),
             "status_label": _format_proposal_status(p.get("fk_statut") or p.get("status")),
             "total_ht": p.get("total_ht"),
@@ -6221,6 +6463,14 @@ async def dolibarr_get_proposal(proposal_id: int = 0, ref: str = "") -> str:
             "lines": lines,
         }
         result.update(_financial_fields(p, proposal=True))
+        manquants = result.setdefault("unavailable_fields", [])
+        if "thirdparty_name_error" in tiers:
+            result["thirdparty_name_error"] = tiers["thirdparty_name_error"]
+            manquants.append("thirdparty_name")
+        liens = await _proposal_linked_invoices(p)
+        if liens.pop("_unavailable", False):
+            manquants.append("linked_invoices")
+        result.update(liens)
         return _dumps(result)
 
     except Exception as exc:
@@ -9808,6 +10058,13 @@ async def dolibarr_cash_forecast(horizon_days: int = 90, include_supplier: bool 
 
     Le reste à payer vient de `remaintopay` quand Dolibarr le fournit, et du
     total TTC sinon : un règlement partiel non reflété gonflerait la prévision.
+
+    Tiers (1.8.20) : chaque facture porte `thirdparty_id` et `thirdparty_name`,
+    lu sur la fiche tiers, l'API des factures ne le joignant pas ; `thirdparty`
+    porte le nom, et non plus l'identifiant (relevé le 30/11/2026 : "87", "36",
+    "19"...). Chaque tiers distinct est lu une fois par appel. Tiers illisible :
+    `thirdparty_name` null, `thirdparty_name_error` et "thirdparty_name" dans
+    `unavailable_fields` ; la facture et les montants restent rendus.
     """
     try:
         from datetime import datetime
@@ -9854,8 +10111,11 @@ async def dolibarr_cash_forecast(horizon_days: int = 90, include_supplier: bool 
                 return "61-90 j"
             return "au-delà"
 
-        def _digest(rows: list, supplier: bool) -> tuple:
-            items, buckets = [], {}
+        # Un tiers présent des deux côtés n'est lu qu'une fois par appel.
+        thirdparty_cache: dict = {}
+
+        async def _digest(rows: list, supplier: bool) -> tuple:
+            items, buckets, sources = [], {}, []
             for inv in rows:
                 due = _invoice_due_date(inv)
                 total = float(inv.get("total_ttc") or 0)
@@ -9869,18 +10129,33 @@ async def dolibarr_cash_forecast(horizon_days: int = 90, include_supplier: bool 
                     "id": _id_int(inv.get("id")),
                     "ref": inv.get("ref"),
                     "ref_supplier": inv.get("ref_supplier") if supplier else None,
-                    "thirdparty": inv.get("thirdparty_name") or inv.get("socid"),
+                    # Rempli par _with_thirdparty_name : le nom, jamais l'identifiant.
+                    "thirdparty": None,
+                    "thirdparty_id": None,
+                    "thirdparty_name": None,
                     "amount": round(amount, 2),
                     "date_due": due or None,
                     "bucket": bucket,
                 })
+                sources.append(inv)
+            # Lecture des tiers distincts, huit à la fois, avant de nommer chaque ligne.
+            distincts = sorted({
+                i for i in (_id_int(_first_present(s, "socid", "thirdparty_id", "fk_soc"))
+                            for s in sources if not s.get("thirdparty_name"))
+                if i and i not in thirdparty_cache
+            })
+            await _gather_limited([
+                (lambda i=i: _thirdparty_record(i, thirdparty_cache)) for i in distincts
+            ])
+            for item, inv in zip(items, sources):
+                await _with_thirdparty_name(item, inv, thirdparty_cache, list_row=True)
             items.sort(key=lambda i: (i["date_due"] or "9999-12-31"))
             return items, buckets
 
-        receivable, in_buckets = _digest(await _pending("invoices"), supplier=False)
+        receivable, in_buckets = await _digest(await _pending("invoices"), supplier=False)
         payable, out_buckets = ([], {})
         if include_supplier:
-            payable, out_buckets = _digest(await _pending("supplierinvoices"), supplier=True)
+            payable, out_buckets = await _digest(await _pending("supplierinvoices"), supplier=True)
 
         def _within(items: list) -> float:
             return round(sum(

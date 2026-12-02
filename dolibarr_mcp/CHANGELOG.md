@@ -1,5 +1,41 @@
 # Historique Dolibarr
 
+## Non publié : 1.8.20
+
+Branche `lot/2026-11-30-correctifs-lecture`, partie de `main` en 1.8.19 (`ffd7541`).
+Constats en production, en lecture seule, le 30/11/2026.
+
+- `dolibarr_get_proposal` : `thirdparty_name` est lu sur la fiche tiers. Il valait null
+  (PR2610-0142, tiers 44) : l'API des propositions ne le joint pas, et le repli sur
+  `name_alias` de la proposition n'était pas un nom. `thirdparty_id` est inchangé.
+  Tiers illisible : null, `thirdparty_name_error` et `unavailable_fields`.
+- `dolibarr_get_proposal` : factures liées. `linked_invoices` (id, ref, statut, type,
+  date, totaux, reste à payer), `linked_invoices_count`, `linked_invoices_complete` et
+  `linked_objects` (tous les liens par type), lus dans `linkedObjectsIds` (table
+  element_element, vérifié sur la proposition 163). Au plus 50 factures lues.
+  Clef absente de la réponse : `linked_invoices` null avec `linked_invoices_error`.
+- `dolibarr_cash_forecast` : chaque facture porte `thirdparty_id` et
+  `thirdparty_name` ; `thirdparty` rend le nom, et non plus l'identifiant (tiers 19,
+  36, 54, 87, 168 et 194 relevés). Un tiers distinct est lu une fois par appel, huit à
+  la fois.
+- `dolibarr_get_thirdparty` : `name` est lu sur `name`, puis sur `nom` ; vide, il
+  vaut null avec `name_error`. Le nom vide n'a pas été reproduit sur les six tiers
+  cités : il venait du prévisionnel. Durcissement seulement.
+- `dolibarr_list_time_entries` : `last_date`, dernier jour de saisie, sur chaque
+  groupe d'agrégat (`by_user` donne la dernière saisie de chaque personne) et sur
+  `by_user` et `by_task` hors agrégat. Elle suit le curseur ; un curseur d'agrégat
+  émis par la 1.8.19 est refusé. En mode entre projets, elle n'est rendue que si le
+  fournisseur la donne, sinon `last_date` null et `last_date_unavailable`. La route
+  d'agrégat du module privé ne la donne pas (source lue le 30/11/2026).
+- `_thirdparty_record` et `_with_thirdparty_name` sont repris à l'identique du lot non
+  fusionné `lot/2026-11-11-dolibarr-nom-tiers` (`8093bd0`), même emplacement, pour
+  que sa fusion ne crée pas de conflit sur ces fonctions.
+
+Tests : `tests/test_dolibarr_lectures_2026_11_30.py`, 17 cas, dont 16 en erreur sur la
+1.8.19. Sept assertions de dictionnaires exacts complétées par `last_date`, la
+fixture de `test_dolibarr_payment_terms.py` nomme son tiers, et le test de version
+du fournisseur devient un minimum.
+
 ## Non publié : 1.8.19
 
 Branche `lot/2026-11-09-dolibarr-ventilation-projets`, partie de `main` en 1.8.18.
