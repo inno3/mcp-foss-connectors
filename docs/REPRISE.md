@@ -10,9 +10,11 @@ retirés, anciens environnements) : ce sont des faits datés, à ne pas suivre.
 Demande de Benjamin du 30/11/2026 : six défauts relevés en lecture, corrections testées en
 lecture seule, aucune écriture en production, bundles reconstruits. Lot
 `_lots_wt/2026-11-30-correctifs-lecture`, branche `lot/2026-11-30-correctifs-lecture` dans ce
-dépôt et dans `inno3-mcp-extensions`. **Installé le 30/11/2026 à 20 h 19 et commité le
-01/12/2026 sur la branche du lot, à la demande de Benjamin ; ni fusionné, ni poussé.** Le
-client ne charge ces versions qu'après redémarrage complet de Claude Desktop.
+dépôt et dans `inno3-mcp-extensions`. **Installé le 30/11/2026 à 20 h 19, commité le
+01/12/2026 (`17740eb`) et fusionné dans `main` le 02/12/2026 (`8d85525`), à la demande de
+Benjamin ; non poussé.** Après fusion : 2 176 réussis, 4 ignorés, ruff propre ; serveurs
+Dolibarr et Kanboard installés identiques à `main`. Le client ne charge ces versions
+qu'après redémarrage complet de Claude Desktop.
 
 Bases : parti de `main` `ffd7541` (Dolibarr 1.8.19, Kanboard 0.19.1) et `5f3a9c9` (extension
 0.9.3), puis avancé par avance rapide, avant l'installation, sur `main` `6896d27` et
@@ -121,8 +123,9 @@ vérifie un minimum (>= 1.8.20) ; `test_version` de `test_dolibarr_time_summary_
 est passé en minimum des deux côtés, commentaires différents : conflit attendu, trivial.
 
 Prochaines actions, à arbitrer par Benjamin : redémarrer Claude Desktop puis recette réelle
-des six points par le client ; fusion de ce lot dans `main` avant le lot 1.8.21, puis
-publication ; carte Kanboard 262 ; décider du lot nom-tiers.
+des six points par le client ; le lot 1.8.21 se reconstruit sur `main` (`8d85525`) avant sa
+propre fusion ; publication de `main` (push) ; carte Kanboard 262 ; décider du lot
+nom-tiers.
 
 # Publication du 30/11/2026 : `main` poussé sur `origin` et `sauvegarde`
 
