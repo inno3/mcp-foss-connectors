@@ -13,7 +13,8 @@ rendait une réponse vide dès que la lecture de l'agenda atteignait le budget. 
 `_lots_wt/2026-11-30-dolibarr-agenda-pages/mcp-foss-connectors`. Commit `9451f99`, rebasé le
 02/12/2026 sur `main` `a03ba48`, où la 1.8.20 est fusionnée et poussée. Le commit d'origine
 `36468b2` partait de `6896d27` ; un premier rebase sur `06ae633` avait donné `dd172d7`.
-**Ni fusionné, ni poussé, ni installé à la rédaction de cette section.**
+**Fusionné dans `main` en avance rapide le 02/12/2026 (`d174daa`), poussé sur `origin` et
+`sauvegarde`, installé à chaud ; chargé seulement après redémarrage de Claude Desktop.**
 
 Cause mesurée le 30/11 : `/agendaevents` relit chaque événement en 0,4 à 1,5 s, si bien
 qu'une page de 100 n'aboutit pas dans le budget. Correctif : `_scan_list` gagne
@@ -30,20 +31,20 @@ Vérifié le 02/12/2026 sur `9451f99` : 2 184 réussis, 4 ignorés (les 2 176 de
 nouveaux), ruff propre. Démarrage stdio sous `/usr/bin/python3` avec l'extension installée
 0.9.4 : version 1.8.21, 113 outils, aucune sortie d'erreur. `dolibarr_mcp/server.py` est
 identique octet pour octet au fichier combiné préparé le 30/11
-(`_lots_wt/2026-11-30-dolibarr-agenda-pages/dist/server-1.8.21-combine.py`, sha256
-`e3a4efbe…`), qui ne sert donc plus.
+(`_lots_wt/2026Fait le 02/12/2026, avec l'accord de Benjamin :
 
-Prochaines actions, sur accord de Benjamin :
+1. `main` avancé de `a03ba48` à `d174daa`, poussé par empreinte sur `origin` puis
+   `sauvegarde` ; le crochet pre-push a relancé la suite (2 184 réussis, 4 ignorés) et ruff.
+2. Installé à chaud dans `local.mcpb.inno.dolibarr-erp-inno3-v2` : `src/server.py` (sha256
+   `e3a4efbe…`) copié depuis `main`, seule la version du manifeste installé passée à 1.8.21,
+   extension 0.9.4 inchangée. Sauvegarde de la 1.8.20 (sha256 `23aa726f…`) dans
+   `~/Sauvegarde/Archives/claude-extensions-anciennes-versions/.backup-dolibarr-erp-inno3-v2-2026-12-02-v1.8.20/`.
+   Contrôle stdio de l'installé : 1.8.21, 113 outils, aucune sortie d'erreur.
 
-1. Sur le clone principal, `git merge --ff-only lot/2026-11-30-dolibarr-agenda-pages`, puis
-   pousser par empreinte vers `origin` puis `sauvegarde` (le crochet pre-push relance suite
-   et ruff).
-2. Installer à chaud : sauvegarder `src/server.py` et `manifest.json` installés (1.8.20,
-   sha256 `23aa726f…`) sous `~/Sauvegarde/Archives/claude-extensions-anciennes-versions/`,
-   copier `dolibarr_mcp/server.py`, passer la seule version du manifeste installé à 1.8.21,
-   refaire le contrôle stdio.
-3. Après redémarrage complet de Claude Desktop : appel réel
-   `dolibarr_list_actions_open(include_system=true)` sur une semaine, qui doit rendre des
+Reste à faire : après redémarrage complet de Claude Desktop, appel réel
+`dolibarr_list_actions_open(include_system=true)` sur une semaine, qui doit rendre des lignes
+même quand Dolibarr est lent.
+s_open(include_system=true)` sur une semaine, qui doit rendre des
    lignes même quand Dolibarr est lent.
 
 # Reprise du 30/11/2026 : Dolibarr 1.8.20 et Kanboard 0.19.2, correctifs de lecture
