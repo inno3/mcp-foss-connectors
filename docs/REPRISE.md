@@ -12,9 +12,11 @@ lecture seule, aucune écriture en production, bundles reconstruits. Lot
 `_lots_wt/2026-11-30-correctifs-lecture`, branche `lot/2026-11-30-correctifs-lecture` dans ce
 dépôt et dans `inno3-mcp-extensions`. **Installé le 30/11/2026 à 20 h 19, commité le
 01/12/2026 (`17740eb`) et fusionné dans `main` le 02/12/2026 (`8d85525`), à la demande de
-Benjamin ; non poussé.** Après fusion : 2 176 réussis, 4 ignorés, ruff propre ; serveurs
-Dolibarr et Kanboard installés identiques à `main`. Le client ne charge ces versions
-qu'après redémarrage complet de Claude Desktop.
+Benjamin, puis poussé le 02/12/2026 sur `origin` et `sauvegarde` (`6896d27..06ae633`, par
+l'empreinte ; aucun motif de secret ni nom de client dans les lignes ajoutées ; crochet
+`pre-push` passé pour chaque dépôt distant).** Après fusion : 2 176 réussis, 4 ignorés,
+ruff propre ; serveurs Dolibarr et Kanboard installés identiques à `main`. Le client ne
+charge ces versions qu'après redémarrage complet de Claude Desktop.
 
 Bases : parti de `main` `ffd7541` (Dolibarr 1.8.19, Kanboard 0.19.1) et `5f3a9c9` (extension
 0.9.3), puis avancé par avance rapide, avant l'installation, sur `main` `6896d27` et
@@ -124,8 +126,8 @@ est passé en minimum des deux côtés, commentaires différents : conflit atten
 
 Prochaines actions, à arbitrer par Benjamin : redémarrer Claude Desktop puis recette réelle
 des six points par le client ; le lot 1.8.21 se reconstruit sur `main` (`8d85525`) avant sa
-propre fusion ; publication de `main` (push) ; carte Kanboard 262 ; décider du lot
-nom-tiers.
+propre fusion ; carte Kanboard 262 ; décider du lot nom-tiers ; miroir GitLab toujours
+bloqué (voir plus bas).
 
 # Publication du 30/11/2026 : `main` poussé sur `origin` et `sauvegarde`
 
