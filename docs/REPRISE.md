@@ -41,9 +41,18 @@ identique octet pour octet au fichier combiné préparé le 30/11
    `~/Sauvegarde/Archives/claude-extensions-anciennes-versions/.backup-dolibarr-erp-inno3-v2-2026-12-02-v1.8.20/`.
    Contrôle stdio de l'installé : 1.8.21, 113 outils, aucune sortie d'erreur.
 
-Reste à faire : après redémarrage complet de Claude Desktop, appel réel
-`dolibarr_list_actions_open(include_system=true)` sur une semaine, qui doit rendre des lignes
-même quand Dolibarr est lent.
+Recette réelle du 05/12/2026, après redémarrage (processus Dolibarr lancés le 04/12 à 12 h 37,
+description de l'outil à jour) :
+
+- `include_system=true`, semaine du 23 au 29/11/2026 : 63 événements, parcours complet
+  (`total_exact`, `scan_truncated` faux) en 1,2 s. La route était rapide ce jour-là : le cas
+  lent n'a pas été reproduit tel quel.
+- Cas lent forcé par `time_budget=1`, du 01/01 au 30/11/2026, `limit=5` : 5 lignes rendues,
+  `scan_truncated=true`, `total=null`, `total_lower_bound=80`, `next_cursor=5`, alors qu'une
+  page de 100 n'aurait rien rendu dans ce budget. La reprise au curseur 5 enchaîne sur les
+  identifiants suivants (14771 à 14775 après 14766 à 14770), sans trou ni doublon.
+
+Chantier clos ; aucune action restante sur ce lot.
 s_open(include_system=true)` sur une semaine, qui doit rendre des
    lignes même quand Dolibarr est lent.
 
